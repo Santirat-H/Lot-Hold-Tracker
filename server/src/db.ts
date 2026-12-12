@@ -28,6 +28,8 @@ export const DEFAULT_VISIBLE_COLUMNS = [
   "Holdtime",
   "Reason",
   "PDF",
+  "HTML",
+  "Excel",
 ];
 
 const DEFAULT_STATUSES = [
@@ -116,6 +118,7 @@ export function initDatabase(): void {
     CREATE TABLE IF NOT EXISTS lot_attachments (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       lot_id INTEGER NOT NULL REFERENCES lots(id) ON DELETE CASCADE,
+      file_kind TEXT NOT NULL DEFAULT 'pdf',
       original_name TEXT NOT NULL,
       stored_name TEXT NOT NULL,
       file_size INTEGER NOT NULL DEFAULT 0,
@@ -156,6 +159,15 @@ export function initDatabase(): void {
     CREATE INDEX IF NOT EXISTS idx_folder_lots_lot ON folder_lots(lot_id);
   `);
 
+  // Safe migration for existing databases created before file_kind column existed
+  const attCols = db
+    .prepare("PRAGMA table_info(lot_attachments)")
+    .all() as Array<{ name: string }>;
+  if (!attCols.some((c) => c.name === "file_kind")) {
+    db.exec("ALTER TABLE lot_attachments ADD COLUMN file_kind TEXT NOT NULL DEFAULT 'pdf';");
+  }
+  db.exec("CREATE INDEX IF NOT EXISTS idx_attachments_lot_kind ON lot_attachments(lot_id, file_kind);");
+
   // Seed default 8 statuses if empty
   const statusCount = db.prepare("SELECT COUNT(*) as cnt FROM statuses").get() as { cnt: number };
   if (statusCount.cnt === 0) {
@@ -173,7 +185,7 @@ export function initDatabase(): void {
   );
   insertSetting.run("importFilter", JSON.stringify(DEFAULT_SETTINGS.importFilter));
   insertSetting.run("agingThresholds", JSON.stringify(DEFAULT_SETTINGS.agingThresholds));
-  insertSetting.run("visibleColumnsV2", JSON.stringify(DEFAULT_SETTINGS.visibleColumns));
+  insertSetting.run("visibleColumnsV3", JSON.stringify(DEFAULT_SETTINGS.visibleColumns));
 }
 
 export function getSettings(): AppSettingsPayload {
@@ -196,7 +208,7 @@ export function getSettings(): AppSettingsPayload {
   return {
     importFilter: parseOr("importFilter", DEFAULT_SETTINGS.importFilter),
     agingThresholds: parseOr("agingThresholds", DEFAULT_SETTINGS.agingThresholds),
-    visibleColumns: parseOr("visibleColumnsV2", DEFAULT_SETTINGS.visibleColumns),
+    visibleColumns: parseOr("visibleColumnsV3", DEFAULT_SETTINGS.visibleColumns),
   };
 }
 
@@ -211,7 +223,7 @@ export function saveSettings(partial: Partial<AppSettingsPayload>): AppSettingsP
     upsert.run("agingThresholds", JSON.stringify(partial.agingThresholds));
   }
   if (partial.visibleColumns !== undefined) {
-    upsert.run("visibleColumnsV2", JSON.stringify(partial.visibleColumns));
+    upsert.run("visibleColumnsV3", JSON.stringify(partial.visibleColumns));
   }
   return getSettings();
 }

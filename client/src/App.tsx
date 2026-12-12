@@ -6,7 +6,7 @@ import { Sidebar, type AppPage } from "@/components/layout/Sidebar";
 import { TableToolbar } from "@/components/table/TableToolbar";
 import { LotsDataTable } from "@/components/table/LotsDataTable";
 import { LotDetailPanel } from "@/components/detail/LotDetailPanel";
-import { PdfPreviewDialog } from "@/components/detail/PdfPreviewDialog";
+import { FilePreviewDialog } from "@/components/detail/FilePreviewDialog";
 import { ImportExcelDialog } from "@/components/import/ImportExcelDialog";
 import { SettingsDialog } from "@/components/settings/SettingsDialog";
 import { FolderGridView } from "@/components/folders/FolderGridView";
@@ -15,6 +15,7 @@ import { useTheme } from "@/hooks/use-theme";
 import { api } from "@/lib/api";
 import type {
   AppSettingsPayload,
+  AttachmentKind,
   FolderRecord,
   HoldTimeTier,
   LotRecord,
@@ -31,6 +32,8 @@ const DEFAULT_VISIBLE_COLUMNS = [
   "Holdtime",
   "Reason",
   "PDF",
+  "HTML",
+  "Excel",
 ];
 
 const DEFAULT_SETTINGS: AppSettingsPayload = {
@@ -103,8 +106,9 @@ export default function App() {
   const [selectedLotId, setSelectedLotId] = useState<number | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [pdfPreview, setPdfPreview] = useState<{
+  const [filePreview, setFilePreview] = useState<{
     id: number;
+    kind: AttachmentKind;
     title: string;
   } | null>(null);
 
@@ -393,7 +397,9 @@ export default function App() {
                       onSortChange={handleSortChange}
                       onPageChange={setPage}
                       onSelectLot={(lot: LotRecord) => setSelectedLotId(lot.id)}
-                      onPreviewPdf={(id, title) => setPdfPreview({ id, title })}
+                      onPreviewFile={(id, kind, title) =>
+                        setFilePreview({ id, kind, title })
+                      }
                       onOpenImport={() => setImportOpen(true)}
                       folderName={activeFolder?.name ?? null}
                       onAddLotToFolder={() => setAddLotsOpen(true)}
@@ -416,7 +422,9 @@ export default function App() {
                       }
                       onClose={() => setSelectedLotId(null)}
                       onDataChanged={() => void fetchLots()}
-                      onPreviewPdf={(id, title) => setPdfPreview({ id, title })}
+                      onPreviewFile={(id, kind, title) =>
+                        setFilePreview({ id, kind, title })
+                      }
                       activeFolderName={activeFolder?.name ?? null}
                       onRemoveFromFolder={(lotId, lotNo) =>
                         void handleRemoveLotFromFolder(lotId, lotNo)
@@ -467,11 +475,12 @@ export default function App() {
           }}
         />
 
-        <PdfPreviewDialog
-          open={Boolean(pdfPreview)}
-          attachmentId={pdfPreview?.id ?? null}
-          title={pdfPreview?.title ?? ""}
-          onClose={() => setPdfPreview(null)}
+        <FilePreviewDialog
+          open={Boolean(filePreview)}
+          attachmentId={filePreview?.id ?? null}
+          kind={filePreview?.kind ?? "pdf"}
+          title={filePreview?.title ?? ""}
+          onClose={() => setFilePreview(null)}
         />
 
         <Toaster position="bottom-right" theme={theme} richColors />

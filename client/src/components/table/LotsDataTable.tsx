@@ -12,6 +12,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  FileCode2,
   FileSpreadsheet,
   FileText,
   FolderPlus,
@@ -28,7 +29,7 @@ import {
 } from "@/components/ui/table";
 import { StatusBadge } from "@/components/StatusBadge";
 import { HoldTimeBadge } from "@/components/HoldTimeBadge";
-import type { LotRecord } from "@/lib/types";
+import type { AttachmentKind, LotRecord } from "@/lib/types";
 import { cn, copyToClipboard, parseNumericValue } from "@/lib/utils";
 
 interface LotsDataTableProps {
@@ -46,13 +47,13 @@ interface LotsDataTableProps {
   onSortChange: (colId: string) => void;
   onPageChange: (page: number) => void;
   onSelectLot: (lot: LotRecord) => void;
-  onPreviewPdf: (attachmentId: number, title: string) => void;
+  onPreviewFile: (attachmentId: number, kind: AttachmentKind, title: string) => void;
   onOpenImport: () => void;
   folderName?: string | null;
   onAddLotToFolder?: () => void;
 }
 
-const CENTERED_COLUMNS = new Set(["Status", "Holdtime", "PDF"]);
+const CENTERED_COLUMNS = new Set(["Status", "Holdtime", "PDF", "HTML", "Excel"]);
 
 const EXTRA_EXCEL_COLUMNS: Array<{
   id: keyof LotRecord;
@@ -119,7 +120,7 @@ export function LotsDataTable({
   onSortChange,
   onPageChange,
   onSelectLot,
-  onPreviewPdf,
+  onPreviewFile,
   onOpenImport,
   folderName,
   onAddLotToFolder,
@@ -308,7 +309,9 @@ export function LotsDataTable({
         ),
         cell: ({ row }) => {
           const lot = row.original;
-          if (!lot.primary_attachment_id) {
+          const id = lot.pdf_attachment_id ?? lot.primary_attachment_id;
+          const name = lot.pdf_attachment_name ?? lot.primary_attachment_name;
+          if (!id) {
             return (
               <div className="text-center text-muted-foreground/40">—</div>
             );
@@ -321,12 +324,10 @@ export function LotsDataTable({
                 size="sm"
                 onClick={(e) => {
                   e.stopPropagation();
-                  onPreviewPdf(
-                    lot.primary_attachment_id!,
-                    `${lot.Lot} — ${lot.primary_attachment_name || "PDF"}`
-                  );
+                  onPreviewFile(id, "pdf", `${lot.Lot} — ${name || "PDF"}`);
                 }}
                 className="h-7 gap-1.5 px-2.5 text-xs"
+                title={name || "เปิดดู PDF"}
               >
                 <FileText className="size-3.5 text-rose-500" />
                 <span>PDF</span>
@@ -337,8 +338,86 @@ export function LotsDataTable({
       });
     }
 
+    if (visibleSet.has("HTML")) {
+      defs.push({
+        id: "HTML",
+        header: () => (
+          <div className="w-full text-center text-[#3b1522]">HTML</div>
+        ),
+        cell: ({ row }) => {
+          const lot = row.original;
+          if (!lot.html_attachment_id) {
+            return (
+              <div className="text-center text-muted-foreground/40">—</div>
+            );
+          }
+          return (
+            <div className="flex justify-center">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onPreviewFile(
+                    lot.html_attachment_id!,
+                    "html",
+                    `${lot.Lot} — ${lot.html_attachment_name || "HTML"}`
+                  );
+                }}
+                className="h-7 gap-1.5 px-2.5 text-xs"
+                title={lot.html_attachment_name || "เปิดดู HTML"}
+              >
+                <FileCode2 className="size-3.5 text-sky-500" />
+                <span>HTML</span>
+              </Button>
+            </div>
+          );
+        },
+      });
+    }
+
+    if (visibleSet.has("Excel")) {
+      defs.push({
+        id: "Excel",
+        header: () => (
+          <div className="w-full text-center text-[#3b1522]">Excel</div>
+        ),
+        cell: ({ row }) => {
+          const lot = row.original;
+          if (!lot.excel_attachment_id) {
+            return (
+              <div className="text-center text-muted-foreground/40">—</div>
+            );
+          }
+          return (
+            <div className="flex justify-center">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onPreviewFile(
+                    lot.excel_attachment_id!,
+                    "excel",
+                    `${lot.Lot} — ${lot.excel_attachment_name || "Excel"}`
+                  );
+                }}
+                className="h-7 gap-1.5 px-2.5 text-xs"
+                title={lot.excel_attachment_name || "เปิดดู Excel"}
+              >
+                <FileSpreadsheet className="size-3.5 text-emerald-500" />
+                <span>Excel</span>
+              </Button>
+            </div>
+          );
+        },
+      });
+    }
+
     return defs;
-  }, [visibleColumns, sortBy, sortDir, onPreviewPdf, holdTimeFixedChars]);
+  }, [visibleColumns, sortBy, sortDir, onPreviewFile, holdTimeFixedChars]);
 
   const table = useReactTable({
     data: items,

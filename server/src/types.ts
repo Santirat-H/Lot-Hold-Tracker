@@ -39,9 +39,12 @@ export interface StatusRecord {
   created_at: string;
 }
 
+export type AttachmentKind = "pdf" | "html" | "excel";
+
 export interface LotAttachmentRecord {
   id: number;
   lot_id: number;
+  file_kind: AttachmentKind;
   original_name: string;
   stored_name: string;
   file_size: number;
@@ -80,6 +83,12 @@ export interface LotRecord extends Record<ExcelColumn, string> {
   history_count: number;
   primary_attachment_id: number | null;
   primary_attachment_name: string | null;
+  pdf_attachment_id: number | null;
+  pdf_attachment_name: string | null;
+  html_attachment_id: number | null;
+  html_attachment_name: string | null;
+  excel_attachment_id: number | null;
+  excel_attachment_name: string | null;
 }
 
 export interface ImportBatchRecord {

@@ -33,8 +33,14 @@ function getLotById(lotId: number): LotRecord | undefined {
               COALESCE(s.is_closed, 0) AS status_is_closed,
               (SELECT COUNT(*) FROM lot_attachments a WHERE a.lot_id = l.id) AS attachment_count,
               (SELECT COUNT(*) FROM lot_history h WHERE h.lot_id = l.id) AS history_count,
-              (SELECT a.id FROM lot_attachments a WHERE a.lot_id = l.id ORDER BY a.uploaded_at DESC, a.id DESC LIMIT 1) AS primary_attachment_id,
-              (SELECT a.original_name FROM lot_attachments a WHERE a.lot_id = l.id ORDER BY a.uploaded_at DESC, a.id DESC LIMIT 1) AS primary_attachment_name
+              (SELECT a.id FROM lot_attachments a WHERE a.lot_id = l.id AND a.file_kind = 'pdf' ORDER BY a.uploaded_at DESC, a.id DESC LIMIT 1) AS primary_attachment_id,
+              (SELECT a.original_name FROM lot_attachments a WHERE a.lot_id = l.id AND a.file_kind = 'pdf' ORDER BY a.uploaded_at DESC, a.id DESC LIMIT 1) AS primary_attachment_name,
+              (SELECT a.id FROM lot_attachments a WHERE a.lot_id = l.id AND a.file_kind = 'pdf' ORDER BY a.uploaded_at DESC, a.id DESC LIMIT 1) AS pdf_attachment_id,
+              (SELECT a.original_name FROM lot_attachments a WHERE a.lot_id = l.id AND a.file_kind = 'pdf' ORDER BY a.uploaded_at DESC, a.id DESC LIMIT 1) AS pdf_attachment_name,
+              (SELECT a.id FROM lot_attachments a WHERE a.lot_id = l.id AND a.file_kind = 'html' ORDER BY a.uploaded_at DESC, a.id DESC LIMIT 1) AS html_attachment_id,
+              (SELECT a.original_name FROM lot_attachments a WHERE a.lot_id = l.id AND a.file_kind = 'html' ORDER BY a.uploaded_at DESC, a.id DESC LIMIT 1) AS html_attachment_name,
+              (SELECT a.id FROM lot_attachments a WHERE a.lot_id = l.id AND a.file_kind = 'excel' ORDER BY a.uploaded_at DESC, a.id DESC LIMIT 1) AS excel_attachment_id,
+              (SELECT a.original_name FROM lot_attachments a WHERE a.lot_id = l.id AND a.file_kind = 'excel' ORDER BY a.uploaded_at DESC, a.id DESC LIMIT 1) AS excel_attachment_name
        FROM lots l
        LEFT JOIN statuses s ON s.id = l.current_status_id
        WHERE l.id = ?`
@@ -66,7 +72,7 @@ function getLotHistory(lotId: number): LotHistoryRecord[] {
 function getLotAttachments(lotId: number): LotAttachmentRecord[] {
   return db
     .prepare(
-      `SELECT id, lot_id, original_name, stored_name, file_size, mime_type, uploaded_at
+      `SELECT id, lot_id, file_kind, original_name, stored_name, file_size, mime_type, uploaded_at
        FROM lot_attachments
        WHERE lot_id = ?
        ORDER BY uploaded_at DESC, id DESC`
@@ -329,8 +335,14 @@ function handleListLots(q: NormalizedListQuery, res: Response): void {
                 COALESCE(s.is_closed, 0) AS status_is_closed,
                 (SELECT COUNT(*) FROM lot_attachments a WHERE a.lot_id = l.id) AS attachment_count,
                 (SELECT COUNT(*) FROM lot_history h WHERE h.lot_id = l.id) AS history_count,
-                (SELECT a.id FROM lot_attachments a WHERE a.lot_id = l.id ORDER BY a.uploaded_at DESC, a.id DESC LIMIT 1) AS primary_attachment_id,
-                (SELECT a.original_name FROM lot_attachments a WHERE a.lot_id = l.id ORDER BY a.uploaded_at DESC, a.id DESC LIMIT 1) AS primary_attachment_name
+                (SELECT a.id FROM lot_attachments a WHERE a.lot_id = l.id AND a.file_kind = 'pdf' ORDER BY a.uploaded_at DESC, a.id DESC LIMIT 1) AS primary_attachment_id,
+                (SELECT a.original_name FROM lot_attachments a WHERE a.lot_id = l.id AND a.file_kind = 'pdf' ORDER BY a.uploaded_at DESC, a.id DESC LIMIT 1) AS primary_attachment_name,
+                (SELECT a.id FROM lot_attachments a WHERE a.lot_id = l.id AND a.file_kind = 'pdf' ORDER BY a.uploaded_at DESC, a.id DESC LIMIT 1) AS pdf_attachment_id,
+                (SELECT a.original_name FROM lot_attachments a WHERE a.lot_id = l.id AND a.file_kind = 'pdf' ORDER BY a.uploaded_at DESC, a.id DESC LIMIT 1) AS pdf_attachment_name,
+                (SELECT a.id FROM lot_attachments a WHERE a.lot_id = l.id AND a.file_kind = 'html' ORDER BY a.uploaded_at DESC, a.id DESC LIMIT 1) AS html_attachment_id,
+                (SELECT a.original_name FROM lot_attachments a WHERE a.lot_id = l.id AND a.file_kind = 'html' ORDER BY a.uploaded_at DESC, a.id DESC LIMIT 1) AS html_attachment_name,
+                (SELECT a.id FROM lot_attachments a WHERE a.lot_id = l.id AND a.file_kind = 'excel' ORDER BY a.uploaded_at DESC, a.id DESC LIMIT 1) AS excel_attachment_id,
+                (SELECT a.original_name FROM lot_attachments a WHERE a.lot_id = l.id AND a.file_kind = 'excel' ORDER BY a.uploaded_at DESC, a.id DESC LIMIT 1) AS excel_attachment_name
          FROM lots l
          LEFT JOIN statuses s ON s.id = l.current_status_id
          ${whereSql}

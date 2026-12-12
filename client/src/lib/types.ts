@@ -79,6 +79,8 @@ export const ALL_TOGGLEABLE_COLUMNS: Array<{ id: string; label: string }> = [
   { id: "Cust_Assy_Lot", label: "Cust_Assy_Lot" },
   { id: "Comment", label: "Comment (ล่าสุด)" },
   { id: "PDF", label: "PDF" },
+  { id: "HTML", label: "HTML" },
+  { id: "Excel", label: "Excel" },
   { id: "Cust_Code", label: "Cust_Code" },
   { id: "ATTEN_DISP", label: "ATTEN_DISP" },
   { id: "Package_Code", label: "Package_Code" },
@@ -126,14 +128,28 @@ export interface StatusRecord {
   created_at: string;
 }
 
+export type AttachmentKind = "pdf" | "html" | "excel";
+
 export interface LotAttachmentRecord {
   id: number;
   lot_id: number;
+  file_kind: AttachmentKind;
   original_name: string;
   stored_name: string;
   file_size: number;
   mime_type: string;
   uploaded_at: string;
+}
+
+export interface ExcelPreviewResponse {
+  filename: string;
+  sheets: Array<{
+    name: string;
+    totalRows: number;
+    truncated: boolean;
+    colCount: number;
+    rows: string[][];
+  }>;
 }
 
 export interface LotHistoryRecord {
@@ -167,6 +183,12 @@ export interface LotRecord extends Record<ExcelColumn, string> {
   history_count: number;
   primary_attachment_id: number | null;
   primary_attachment_name: string | null;
+  pdf_attachment_id: number | null;
+  pdf_attachment_name: string | null;
+  html_attachment_id: number | null;
+  html_attachment_name: string | null;
+  excel_attachment_id: number | null;
+  excel_attachment_name: string | null;
 }
 
 export type HoldTimeTier = "red" | "orange" | "yellow" | "green";

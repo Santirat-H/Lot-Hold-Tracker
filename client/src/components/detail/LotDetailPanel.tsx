@@ -5,6 +5,8 @@ import {
   ChevronRight,
   Copy,
   Eye,
+  FileCode2,
+  FileSpreadsheet,
   FileText,
   FolderMinus,
   Pencil,
@@ -31,6 +33,7 @@ import { api } from "@/lib/api";
 import { getStatusColor } from "@/lib/colors";
 import {
   COLUMN_GROUPS,
+  type AttachmentKind,
   type LotAttachmentRecord,
   type LotDetailResponse,
   type LotHistoryRecord,
@@ -47,7 +50,7 @@ interface LotDetailPanelProps {
   onNext: () => void;
   onClose: () => void;
   onDataChanged: () => void;
-  onPreviewPdf: (attachmentId: number, title: string) => void;
+  onPreviewFile: (attachmentId: number, kind: AttachmentKind, title: string) => void;
   activeFolderName?: string | null;
   onRemoveFromFolder?: (lotId: number, lotNo: string) => void;
 }
@@ -60,6 +63,36 @@ const COPYABLE_FIELDS = new Set([
   "EIR",
 ]);
 
+const ATTACHMENT_SLOTS: Array<{
+  kind: AttachmentKind;
+  label: string;
+  emptyPrompt: string;
+  accept: string;
+  extensions: string[];
+}> = [
+  {
+    kind: "pdf",
+    label: "PDF",
+    emptyPrompt: "แนบไฟล์ PDF",
+    accept: ".pdf,application/pdf",
+    extensions: [".pdf"],
+  },
+  {
+    kind: "html",
+    label: "HTML",
+    emptyPrompt: "แนบไฟล์ HTML (Improvement)",
+    accept: ".html,.htm,text/html",
+    extensions: [".html", ".htm"],
+  },
+  {
+    kind: "excel",
+    label: "Excel",
+    emptyPrompt: "แนบไฟล์ Excel",
+    accept: ".xlsx,.xls,.xlsm,.csv",
+    extensions: [".xlsx", ".xls", ".xlsm", ".csv"],
+  },
+];
+
 export function LotDetailPanel({
   lotId,
   statuses,
@@ -69,7 +102,7 @@ export function LotDetailPanel({
   onNext,
   onClose,
   onDataChanged,
-  onPreviewPdf,
+  onPreviewFile,
   activeFolderName,
   onRemoveFromFolder,
 }: LotDetailPanelProps) {
@@ -84,9 +117,14 @@ export function LotDetailPanel({
   const [editStatusId, setEditStatusId] = useState<string>("");
   const [editComment, setEditComment] = useState("");
 
-  const [uploadingPdf, setUploadingPdf] = useState(false);
-  const [dragOverPdf, setDragOverPdf] = useState(false);
-  const pdfInputRef = useRef<HTMLInputElement>(null);
+  // Per-kind upload & drag state
+  const [uploadingKind, setUploadingKind] = useState<AttachmentKind | null>(null);
+  const [dragOverKind, setDragOverKind] = useState<AttachmentKind | null>(null);
+  const inputRefs = useRef<Record<AttachmentKind, HTMLInputElement | null>>({
+    pdf: null,
+    html: null,
+    excel: null,
+  });
 
   const activeStatuses = statuses.filter((s) => s.is_active);
 
@@ -183,38 +221,48 @@ export function LotDetailPanel({
     }
   };
 
-  const handlePdfUpload = async (file: File | undefined) => {
+  const handleFileUpload = async (kind: AttachmentKind, file: File | undefined) => {
     if (!file || !detail) return;
-    if (!file.name.toLowerCase().endsWith(".pdf") && file.type !== "application/pdf") {
-      toast.error("กรุณาเลือกไฟล์ .pdf เท่านั้น");
+    const slot = ATTACHMENT_SLOTS.find((s) => s.kind === kind)!;
+    const lower = file.name.toLowerCase();
+    const extOk = slot.extensions.some((ext) => lower.endsWith(ext));
+    if (!extOk) {
+      toast.error(`กรุณาเลือกไฟล์ ${slot.extensions.join(" / ")} เท่านั้น`);
       return;
     }
 
-    setUploadingPdf(true);
+    setUploadingKind(kind);
     try {
-      const res = await api.uploadPdf(detail.lot.id, file, true);
+      const res = await api.uploadAttachment(detail.lot.id, kind, file);
       setDetail({ ...detail, attachments: res.attachments });
-      toast.success(`แนบไฟล์ ${file.name} แล้ว`);
+      toast.success(`แนบไฟล์ ${slot.label} (${file.name}) แล้ว`);
       onDataChanged();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "อัปโหลด PDF ไม่สำเร็จ");
+      toast.error(err instanceof Error ? err.message : "อัปโหลดไฟล์ไม่สำเร็จ");
     } finally {
-      setUploadingPdf(false);
-      if (pdfInputRef.current) pdfInputRef.current.value = "";
+      setUploadingKind(null);
+      const ref = inputRefs.current[kind];
+      if (ref) ref.value = "";
     }
   };
 
-  const handleDeletePdf = async (att: LotAttachmentRecord) => {
+  const handleDeleteAttachment = async (att: LotAttachmentRecord) => {
     if (!detail) return;
     if (!window.confirm(`ต้องการลบไฟล์ "${att.original_name}" ใช่ไหม?`)) return;
     try {
       const res = await api.deleteAttachment(att.id);
       setDetail({ ...detail, attachments: res.attachments });
-      toast.success("ลบไฟล์ PDF แล้ว");
+      toast.success("ลบไฟล์แล้ว");
       onDataChanged();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "ลบไฟล์ไม่สำเร็จ");
     }
+  };
+
+  const renderSlotIcon = (kind: AttachmentKind) => {
+    if (kind === "pdf") return <FileText className="size-4 shrink-0 text-rose-500" />;
+    if (kind === "html") return <FileCode2 className="size-4 shrink-0 text-sky-500" />;
+    return <FileSpreadsheet className="size-4 shrink-0 text-emerald-500" />;
   };
 
   if (loading && !detail) {
@@ -232,7 +280,11 @@ export function LotDetailPanel({
   if (!detail) return null;
 
   const { lot, history, attachments } = detail;
-  const primaryPdf = attachments[0] ?? null;
+  const attachmentByKind: Record<AttachmentKind, LotAttachmentRecord | null> = {
+    pdf: attachments.find((a) => (a.file_kind || "pdf") === "pdf") ?? null,
+    html: attachments.find((a) => a.file_kind === "html") ?? null,
+    excel: attachments.find((a) => a.file_kind === "excel") ?? null,
+  };
 
   return (
     <aside className="flex w-[460px] xl:w-[500px] shrink-0 flex-col overflow-hidden rounded-xl border bg-card/40 min-h-0">
@@ -366,7 +418,7 @@ export function LotDetailPanel({
               }
             }}
             placeholder="พิมพ์อัปเดตวันนี้... (กด Ctrl + Enter เพื่อบันทึก)"
-            className="min-h-[84px] resize-none text-sm"
+            className="min-h-[80px] resize-none text-sm"
           />
         </div>
 
@@ -379,12 +431,12 @@ export function LotDetailPanel({
         </Button>
       </div>
 
-      {/* 2 Clean Tabs: History & PDF | Full Excel Data */}
+      {/* 2 Clean Tabs: History & Attachments | Full Excel Data */}
       <Tabs defaultValue="history" className="flex min-h-0 flex-1 flex-col">
         <div className="shrink-0 border-b px-5 py-2.5">
           <TabsList className="grid w-full grid-cols-2 h-9">
             <TabsTrigger value="history" className="text-sm">
-              ประวัติ & PDF ({history.length})
+              ไฟล์แนบ & ประวัติ ({history.length})
             </TabsTrigger>
             <TabsTrigger value="excel" className="text-sm">
               ข้อมูลจาก Excel
@@ -392,116 +444,137 @@ export function LotDetailPanel({
           </TabsList>
         </div>
 
-        {/* TAB 1: PDF + History Timeline */}
+        {/* TAB 1: 3 File Attachment Slots (PDF, HTML, Excel) + History Timeline */}
         <TabsContent
           value="history"
           className="mt-0 min-h-0 flex-1 overflow-y-auto px-5 py-4 space-y-5"
         >
-          {/* PDF Section */}
-          <div>
-            <input
-              ref={pdfInputRef}
-              type="file"
-              accept=".pdf,application/pdf"
-              className="hidden"
-              onChange={(e) => void handlePdfUpload(e.target.files?.[0])}
-            />
+          {/* 3 Clean Attachment Slots */}
+          <div className="space-y-2">
+            {ATTACHMENT_SLOTS.map((slot) => {
+              const att = attachmentByKind[slot.kind];
+              const isUploading = uploadingKind === slot.kind;
+              const isDragOver = dragOverKind === slot.kind;
 
-            {primaryPdf ? (
-              <div
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setDragOverPdf(true);
-                }}
-                onDragLeave={() => setDragOverPdf(false)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setDragOverPdf(false);
-                  void handlePdfUpload(e.dataTransfer.files?.[0]);
-                }}
-                className={cn(
-                  "rounded-lg border bg-background p-3.5 space-y-3 transition-colors",
-                  dragOverPdf && "border-primary bg-accent/40"
-                )}
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <FileText className="size-5 shrink-0 text-rose-500" />
-                  <div className="min-w-0 flex-1">
-                    <p
-                      className="truncate text-sm font-medium"
-                      title={primaryPdf.original_name}
-                    >
-                      {primaryPdf.original_name}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {formatBytes(primaryPdf.file_size)}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <Button
-                    size="sm"
-                    className="h-9 flex-1 gap-1.5 text-sm"
-                    onClick={() =>
-                      onPreviewPdf(
-                        primaryPdf.id,
-                        `${lot.Lot} — ${primaryPdf.original_name}`
-                      )
+              return (
+                <div key={slot.kind}>
+                  <input
+                    ref={(el) => {
+                      inputRefs.current[slot.kind] = el;
+                    }}
+                    type="file"
+                    accept={slot.accept}
+                    className="hidden"
+                    onChange={(e) =>
+                      void handleFileUpload(slot.kind, e.target.files?.[0])
                     }
-                  >
-                    <Eye className="size-4" />
-                    เปิดดู PDF
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="h-9 gap-1.5"
-                    disabled={uploadingPdf}
-                    onClick={() => pdfInputRef.current?.click()}
-                  >
-                    <RefreshCw className="size-3.5" />
-                    เปลี่ยน
-                  </Button>
-                  <Button
-                    size="icon"
-                    variant="outline"
-                    className="size-9 text-muted-foreground hover:text-destructive"
-                    onClick={() => void handleDeletePdf(primaryPdf)}
-                    title="ลบไฟล์ PDF"
-                  >
-                    <Trash2 className="size-4" />
-                  </Button>
+                  />
+
+                  {att ? (
+                    <div
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setDragOverKind(slot.kind);
+                      }}
+                      onDragLeave={() => setDragOverKind(null)}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        setDragOverKind(null);
+                        void handleFileUpload(slot.kind, e.dataTransfer.files?.[0]);
+                      }}
+                      className={cn(
+                        "flex items-center justify-between gap-2.5 rounded-lg border bg-background px-3 py-2.5 transition-colors",
+                        isDragOver && "border-primary bg-accent/40"
+                      )}
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                        {renderSlotIcon(slot.kind)}
+                        <div className="min-w-0 flex-1">
+                          <p
+                            className="truncate text-sm font-medium text-foreground"
+                            title={att.original_name}
+                          >
+                            {att.original_name}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            {slot.label} · {formatBytes(att.file_size)}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-1">
+                        <Button
+                          size="sm"
+                          variant="default"
+                          className="h-8 gap-1 px-2.5 text-xs"
+                          onClick={() =>
+                            onPreviewFile(
+                              att.id,
+                              slot.kind,
+                              `${lot.Lot} — ${att.original_name}`
+                            )
+                          }
+                        >
+                          <Eye className="size-3.5" />
+                          <span>ดู</span>
+                        </Button>
+                        <Button
+                          size="icon"
+                          variant="outline"
+                          className="size-8"
+                          disabled={isUploading}
+                          onClick={() => inputRefs.current[slot.kind]?.click()}
+                          title={`เปลี่ยนไฟล์ ${slot.label}`}
+                        >
+                          <RefreshCw
+                            className={cn("size-3.5", isUploading && "animate-spin")}
+                          />
+                        </Button>
+                        <Button
+                          size="icon"
+                          variant="outline"
+                          className="size-8 text-muted-foreground hover:text-destructive"
+                          onClick={() => void handleDeleteAttachment(att)}
+                          title={`ลบไฟล์ ${slot.label}`}
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={isUploading}
+                      onClick={() => inputRefs.current[slot.kind]?.click()}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setDragOverKind(slot.kind);
+                      }}
+                      onDragLeave={() => setDragOverKind(null)}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        setDragOverKind(null);
+                        void handleFileUpload(slot.kind, e.dataTransfer.files?.[0]);
+                      }}
+                      className={cn(
+                        "flex h-11 w-full items-center justify-between gap-2 rounded-lg border border-dashed bg-background/60 px-3.5 text-sm text-muted-foreground transition-colors hover:bg-accent/40 hover:text-foreground cursor-pointer",
+                        isDragOver && "border-primary bg-accent/50 text-foreground"
+                      )}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        {renderSlotIcon(slot.kind)}
+                        <span>
+                          {isUploading
+                            ? `กำลังอัปโหลด ${slot.label}...`
+                            : slot.emptyPrompt}
+                        </span>
+                      </span>
+                      <Upload className="size-3.5 opacity-60" />
+                    </button>
+                  )}
                 </div>
-              </div>
-            ) : (
-              <button
-                type="button"
-                disabled={uploadingPdf}
-                onClick={() => pdfInputRef.current?.click()}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setDragOverPdf(true);
-                }}
-                onDragLeave={() => setDragOverPdf(false)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setDragOverPdf(false);
-                  void handlePdfUpload(e.dataTransfer.files?.[0]);
-                }}
-                className={cn(
-                  "flex w-full items-center justify-center gap-2.5 rounded-lg border border-dashed bg-background/60 px-4 py-4 text-sm text-muted-foreground transition-colors hover:bg-accent/40 hover:text-foreground cursor-pointer",
-                  dragOverPdf && "border-primary bg-accent/50 text-foreground"
-                )}
-              >
-                <Upload className="size-4" />
-                <span>
-                  {uploadingPdf
-                    ? "กำลังอัปโหลด PDF..."
-                    : "คลิกหรือลากไฟล์ PDF มาแนบที่นี่"}
-                </span>
-              </button>
-            )}
+              );
+            })}
           </div>
 
           {/* History Timeline */}

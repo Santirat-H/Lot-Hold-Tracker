@@ -1,5 +1,7 @@
 import type {
   AppSettingsPayload,
+  AttachmentKind,
+  ExcelPreviewResponse,
   FolderCandidateLot,
   FolderRecord,
   HoldTimeTier,
@@ -98,15 +100,14 @@ export const api = {
     });
   },
 
-  uploadPdf(
+  uploadAttachment(
     lotId: number,
-    file: File,
-    replace = true
+    kind: AttachmentKind,
+    file: File
   ): Promise<{ attachment: LotAttachmentRecord; attachments: LotAttachmentRecord[] }> {
     const fd = new FormData();
     fd.append("file", file);
-    fd.append("replace", replace ? "true" : "false");
-    return request(`/api/lots/${lotId}/pdf`, {
+    return request(`/api/lots/${lotId}/attachments/${kind}`, {
       method: "POST",
       body: fd,
     });
@@ -118,8 +119,14 @@ export const api = {
     return request(`/api/attachments/${attachmentId}`, { method: "DELETE" });
   },
 
-  getPdfUrl(attachmentId: number, download = false): string {
+  getAttachmentUrl(attachmentId: number, download = false): string {
     return `/api/attachments/${attachmentId}/file${download ? "?download=1" : ""}`;
+  },
+
+  getExcelAttachmentPreview(attachmentId: number): Promise<ExcelPreviewResponse> {
+    return request<ExcelPreviewResponse>(
+      `/api/attachments/${attachmentId}/excel-preview`
+    );
   },
 
   previewExcel(options: {
