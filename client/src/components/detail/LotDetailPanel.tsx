@@ -10,6 +10,7 @@ import {
   FileText,
   FolderMinus,
   Pencil,
+  Plus,
   RefreshCw,
   Trash2,
   Upload,
@@ -50,7 +51,12 @@ interface LotDetailPanelProps {
   onNext: () => void;
   onClose: () => void;
   onDataChanged: () => void;
-  onPreviewFile: (attachmentId: number, kind: AttachmentKind, title: string) => void;
+  onPreviewFile: (
+    lotId: number,
+    lotNo: string,
+    attachmentId: number,
+    kind: AttachmentKind
+  ) => void;
   activeFolderName?: string | null;
   onRemoveFromFolder?: (lotId: number, lotNo: string) => void;
 }
@@ -69,27 +75,31 @@ const ATTACHMENT_SLOTS: Array<{
   emptyPrompt: string;
   accept: string;
   extensions: string[];
+  multiple: boolean;
 }> = [
   {
     kind: "pdf",
     label: "PDF",
-    emptyPrompt: "แนบไฟล์ PDF",
+    emptyPrompt: "แนบไฟล์ PDF (1 ไฟล์)",
     accept: ".pdf,application/pdf",
     extensions: [".pdf"],
+    multiple: false,
   },
   {
     kind: "html",
     label: "HTML",
-    emptyPrompt: "แนบไฟล์ HTML (Improvement)",
+    emptyPrompt: "แนบไฟล์ HTML (เลือกได้หลายไฟล์)",
     accept: ".html,.htm,text/html",
     extensions: [".html", ".htm"],
+    multiple: true,
   },
   {
     kind: "excel",
     label: "Excel",
-    emptyPrompt: "แนบไฟล์ Excel",
+    emptyPrompt: "แนบไฟล์ Excel (เลือกได้หลายไฟล์)",
     accept: ".xlsx,.xls,.xlsm,.csv",
     extensions: [".xlsx", ".xls", ".xlsm", ".csv"],
+    multiple: true,
   },
 ];
 
@@ -117,7 +127,6 @@ export function LotDetailPanel({
   const [editStatusId, setEditStatusId] = useState<string>("");
   const [editComment, setEditComment] = useState("");
 
-  // Per-kind upload & drag state
   const [uploadingKind, setUploadingKind] = useState<AttachmentKind | null>(null);
   const [dragOverKind, setDragOverKind] = useState<AttachmentKind | null>(null);
   const inputRefs = useRef<Record<AttachmentKind, HTMLInputElement | null>>({
@@ -221,21 +230,36 @@ export function LotDetailPanel({
     }
   };
 
-  const handleFileUpload = async (kind: AttachmentKind, file: File | undefined) => {
-    if (!file || !detail) return;
+  const handleFilesUpload = async (
+    kind: AttachmentKind,
+    fileList: FileList | File[] | null
+  ) => {
+    if (!fileList || !detail) return;
+    const picked = Array.from(fileList);
+    if (picked.length === 0) return;
+
     const slot = ATTACHMENT_SLOTS.find((s) => s.kind === kind)!;
-    const lower = file.name.toLowerCase();
-    const extOk = slot.extensions.some((ext) => lower.endsWith(ext));
-    if (!extOk) {
+    const validFiles = picked.filter((f) => {
+      const lower = f.name.toLowerCase();
+      return slot.extensions.some((ext) => lower.endsWith(ext));
+    });
+
+    if (validFiles.length === 0) {
       toast.error(`กรุณาเลือกไฟล์ ${slot.extensions.join(" / ")} เท่านั้น`);
       return;
     }
 
+    const filesToSend = slot.multiple ? validFiles : [validFiles[0]];
+
     setUploadingKind(kind);
     try {
-      const res = await api.uploadAttachment(detail.lot.id, kind, file);
+      const res = await api.uploadAttachments(detail.lot.id, kind, filesToSend);
       setDetail({ ...detail, attachments: res.attachments });
-      toast.success(`แนบไฟล์ ${slot.label} (${file.name}) แล้ว`);
+      toast.success(
+        filesToSend.length > 1
+          ? `แนบไฟล์ ${slot.label} เพิ่ม ${filesToSend.length} ไฟล์แล้ว`
+          : `แนบไฟล์ ${slot.label} (${filesToSend[0].name}) แล้ว`
+      );
       onDataChanged();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "อัปโหลดไฟล์ไม่สำเร็จ");
@@ -280,10 +304,10 @@ export function LotDetailPanel({
   if (!detail) return null;
 
   const { lot, history, attachments } = detail;
-  const attachmentByKind: Record<AttachmentKind, LotAttachmentRecord | null> = {
-    pdf: attachments.find((a) => (a.file_kind || "pdf") === "pdf") ?? null,
-    html: attachments.find((a) => a.file_kind === "html") ?? null,
-    excel: attachments.find((a) => a.file_kind === "excel") ?? null,
+  const attachmentsByKind: Record<AttachmentKind, LotAttachmentRecord[]> = {
+    pdf: attachments.filter((a) => (a.file_kind || "pdf") === "pdf"),
+    html: attachments.filter((a) => a.file_kind === "html"),
+    excel: attachments.filter((a) => a.file_kind === "excel"),
   };
 
   return (
@@ -431,7 +455,7 @@ export function LotDetailPanel({
         </Button>
       </div>
 
-      {/* 2 Clean Tabs: History & Attachments | Full Excel Data */}
+      {/* 2 Clean Tabs: Attachments & History | Full Excel Data */}
       <Tabs defaultValue="history" className="flex min-h-0 flex-1 flex-col">
         <div className="shrink-0 border-b px-5 py-2.5">
           <TabsList className="grid w-full grid-cols-2 h-9">
@@ -444,15 +468,14 @@ export function LotDetailPanel({
           </TabsList>
         </div>
 
-        {/* TAB 1: 3 File Attachment Slots (PDF, HTML, Excel) + History Timeline */}
+        {/* TAB 1: PDF (single) + HTML (multi) + Excel (multi) + History Timeline */}
         <TabsContent
           value="history"
           className="mt-0 min-h-0 flex-1 overflow-y-auto px-5 py-4 space-y-5"
         >
-          {/* 3 Clean Attachment Slots */}
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             {ATTACHMENT_SLOTS.map((slot) => {
-              const att = attachmentByKind[slot.kind];
+              const list = attachmentsByKind[slot.kind];
               const isUploading = uploadingKind === slot.kind;
               const isDragOver = dragOverKind === slot.kind;
 
@@ -464,13 +487,45 @@ export function LotDetailPanel({
                     }}
                     type="file"
                     accept={slot.accept}
+                    multiple={slot.multiple}
                     className="hidden"
                     onChange={(e) =>
-                      void handleFileUpload(slot.kind, e.target.files?.[0])
+                      void handleFilesUpload(slot.kind, e.target.files)
                     }
                   />
 
-                  {att ? (
+                  {list.length === 0 ? (
+                    <button
+                      type="button"
+                      disabled={isUploading}
+                      onClick={() => inputRefs.current[slot.kind]?.click()}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setDragOverKind(slot.kind);
+                      }}
+                      onDragLeave={() => setDragOverKind(null)}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        setDragOverKind(null);
+                        void handleFilesUpload(slot.kind, e.dataTransfer.files);
+                      }}
+                      className={cn(
+                        "flex h-11 w-full items-center justify-between gap-2 rounded-lg border border-dashed bg-background/60 px-3.5 text-sm text-muted-foreground transition-colors hover:bg-accent/40 hover:text-foreground cursor-pointer",
+                        isDragOver && "border-primary bg-accent/50 text-foreground"
+                      )}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        {renderSlotIcon(slot.kind)}
+                        <span>
+                          {isUploading
+                            ? `กำลังอัปโหลด ${slot.label}...`
+                            : slot.emptyPrompt}
+                        </span>
+                      </span>
+                      <Upload className="size-3.5 opacity-60" />
+                    </button>
+                  ) : !slot.multiple ? (
+                    /* Single-file card (PDF) */
                     <div
                       onDragOver={(e) => {
                         e.preventDefault();
@@ -480,7 +535,7 @@ export function LotDetailPanel({
                       onDrop={(e) => {
                         e.preventDefault();
                         setDragOverKind(null);
-                        void handleFileUpload(slot.kind, e.dataTransfer.files?.[0]);
+                        void handleFilesUpload(slot.kind, e.dataTransfer.files);
                       }}
                       className={cn(
                         "flex items-center justify-between gap-2.5 rounded-lg border bg-background px-3 py-2.5 transition-colors",
@@ -492,12 +547,12 @@ export function LotDetailPanel({
                         <div className="min-w-0 flex-1">
                           <p
                             className="truncate text-sm font-medium text-foreground"
-                            title={att.original_name}
+                            title={list[0].original_name}
                           >
-                            {att.original_name}
+                            {list[0].original_name}
                           </p>
                           <p className="text-xs text-muted-foreground">
-                            {slot.label} · {formatBytes(att.file_size)}
+                            {slot.label} · {formatBytes(list[0].file_size)}
                           </p>
                         </div>
                       </div>
@@ -508,11 +563,7 @@ export function LotDetailPanel({
                           variant="default"
                           className="h-8 gap-1 px-2.5 text-xs"
                           onClick={() =>
-                            onPreviewFile(
-                              att.id,
-                              slot.kind,
-                              `${lot.Lot} — ${att.original_name}`
-                            )
+                            onPreviewFile(lot.id, lot.Lot, list[0].id, slot.kind)
                           }
                         >
                           <Eye className="size-3.5" />
@@ -534,7 +585,7 @@ export function LotDetailPanel({
                           size="icon"
                           variant="outline"
                           className="size-8 text-muted-foreground hover:text-destructive"
-                          onClick={() => void handleDeleteAttachment(att)}
+                          onClick={() => void handleDeleteAttachment(list[0])}
                           title={`ลบไฟล์ ${slot.label}`}
                         >
                           <Trash2 className="size-3.5" />
@@ -542,10 +593,8 @@ export function LotDetailPanel({
                       </div>
                     </div>
                   ) : (
-                    <button
-                      type="button"
-                      disabled={isUploading}
-                      onClick={() => inputRefs.current[slot.kind]?.click()}
+                    /* Multi-file card (HTML & Excel) */
+                    <div
                       onDragOver={(e) => {
                         e.preventDefault();
                         setDragOverKind(slot.kind);
@@ -554,23 +603,75 @@ export function LotDetailPanel({
                       onDrop={(e) => {
                         e.preventDefault();
                         setDragOverKind(null);
-                        void handleFileUpload(slot.kind, e.dataTransfer.files?.[0]);
+                        void handleFilesUpload(slot.kind, e.dataTransfer.files);
                       }}
                       className={cn(
-                        "flex h-11 w-full items-center justify-between gap-2 rounded-lg border border-dashed bg-background/60 px-3.5 text-sm text-muted-foreground transition-colors hover:bg-accent/40 hover:text-foreground cursor-pointer",
-                        isDragOver && "border-primary bg-accent/50 text-foreground"
+                        "rounded-lg border bg-background overflow-hidden transition-colors",
+                        isDragOver && "border-primary bg-accent/30"
                       )}
                     >
-                      <span className="flex items-center gap-2.5">
-                        {renderSlotIcon(slot.kind)}
-                        <span>
-                          {isUploading
-                            ? `กำลังอัปโหลด ${slot.label}...`
-                            : slot.emptyPrompt}
+                      <div className="flex items-center justify-between border-b bg-muted/30 px-3 py-2">
+                        <span className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                          {renderSlotIcon(slot.kind)}
+                          <span>
+                            {slot.label} ({list.length})
+                          </span>
                         </span>
-                      </span>
-                      <Upload className="size-3.5 opacity-60" />
-                    </button>
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          disabled={isUploading}
+                          onClick={() => inputRefs.current[slot.kind]?.click()}
+                          className="h-7 gap-1 px-2 text-xs"
+                        >
+                          <Plus className="size-3.5" />
+                          <span>{isUploading ? "กำลังอัปโหลด..." : "เพิ่มไฟล์"}</span>
+                        </Button>
+                      </div>
+
+                      <div className="divide-y divide-border/60">
+                        {list.map((att) => (
+                          <div
+                            key={att.id}
+                            className="flex items-center justify-between gap-2 px-3 py-2 hover:bg-muted/30 transition-colors"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <p
+                                className="truncate text-sm font-medium text-foreground"
+                                title={att.original_name}
+                              >
+                                {att.original_name}
+                              </p>
+                              <p className="text-[11px] text-muted-foreground">
+                                {formatBytes(att.file_size)}
+                              </p>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1">
+                              <Button
+                                size="xs"
+                                variant="secondary"
+                                className="h-7 gap-1 px-2.5 text-xs"
+                                onClick={() =>
+                                  onPreviewFile(lot.id, lot.Lot, att.id, slot.kind)
+                                }
+                              >
+                                <Eye className="size-3.5" />
+                                <span>ดู</span>
+                              </Button>
+                              <Button
+                                size="icon-sm"
+                                variant="ghost"
+                                className="size-7 text-muted-foreground hover:text-destructive"
+                                onClick={() => void handleDeleteAttachment(att)}
+                                title={`ลบไฟล์ ${att.original_name}`}
+                              >
+                                <Trash2 className="size-3.5" />
+                              </Button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
                   )}
                 </div>
               );

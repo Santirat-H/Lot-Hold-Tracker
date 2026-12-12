@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import {
+  ChevronLeft,
+  ChevronRight,
   Download,
   ExternalLink,
   FileCode2,
@@ -15,34 +17,73 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { api } from "@/lib/api";
-import type { AttachmentKind, ExcelPreviewResponse } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import type {
+  AttachmentKind,
+  ExcelPreviewResponse,
+  LotAttachmentRecord,
+} from "@/lib/types";
+import { cn, formatBytes } from "@/lib/utils";
 
 interface FilePreviewDialogProps {
   open: boolean;
-  attachmentId: number | null;
+  lotId: number | null;
+  lotNo: string;
   kind: AttachmentKind;
-  title: string;
+  initialAttachmentId: number | null;
   onClose: () => void;
 }
 
 export function FilePreviewDialog({
   open,
-  attachmentId,
+  lotId,
+  lotNo,
   kind,
-  title,
+  initialAttachmentId,
   onClose,
 }: FilePreviewDialogProps) {
-  const inlineUrl = attachmentId ? api.getAttachmentUrl(attachmentId, false) : "";
-  const downloadUrl = attachmentId ? api.getAttachmentUrl(attachmentId, true) : "";
+  const [files, setFiles] = useState<LotAttachmentRecord[]>([]);
+  const [activeId, setActiveId] = useState<number | null>(initialAttachmentId);
 
   const [excelData, setExcelData] = useState<ExcelPreviewResponse | null>(null);
   const [excelLoading, setExcelLoading] = useState(false);
   const [excelError, setExcelError] = useState<string | null>(null);
   const [activeSheetIdx, setActiveSheetIdx] = useState(0);
 
+  // Load all attachments of this kind for this Lot so the user can switch files directly inside the modal
   useEffect(() => {
-    if (!open || !attachmentId || kind !== "excel") {
+    if (!open || !lotId) {
+      setFiles([]);
+      setActiveId(null);
+      return;
+    }
+
+    setActiveId(initialAttachmentId);
+    let cancelled = false;
+    api
+      .getLotAttachments(lotId, kind)
+      .then((res) => {
+        if (cancelled) return;
+        setFiles(res.attachments);
+        if (
+          res.attachments.length > 0 &&
+          (!initialAttachmentId ||
+            !res.attachments.some((a) => a.id === initialAttachmentId))
+        ) {
+          setActiveId(res.attachments[0].id);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setFiles([]);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open, lotId, kind, initialAttachmentId]);
+
+  // Load Excel sheet preview whenever activeId changes for Excel files
+  useEffect(() => {
+    if (!open || !activeId || kind !== "excel") {
       setExcelData(null);
       setExcelError(null);
       setActiveSheetIdx(0);
@@ -53,7 +94,7 @@ export function FilePreviewDialog({
     setExcelLoading(true);
     setExcelError(null);
     api
-      .getExcelAttachmentPreview(attachmentId)
+      .getExcelAttachmentPreview(activeId)
       .then((res) => {
         if (!cancelled) {
           setExcelData(res);
@@ -74,7 +115,15 @@ export function FilePreviewDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, attachmentId, kind]);
+  }, [open, activeId, kind]);
+
+  const activeFile = files.find((f) => f.id === activeId) ?? null;
+  const activeIndex = files.findIndex((f) => f.id === activeId);
+  const hasPrevFile = activeIndex > 0;
+  const hasNextFile = activeIndex >= 0 && activeIndex < files.length - 1;
+
+  const inlineUrl = activeId ? api.getAttachmentUrl(activeId, false) : "";
+  const downloadUrl = activeId ? api.getAttachmentUrl(activeId, true) : "";
 
   const icon =
     kind === "pdf" ? (
@@ -89,13 +138,25 @@ export function FilePreviewDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="flex h-[88vh] w-[94vw] max-w-6xl sm:max-w-6xl flex-col gap-4 p-5">
+      <DialogContent className="flex h-[90vh] w-[94vw] max-w-6xl sm:max-w-6xl flex-col gap-3 p-5">
         <DialogHeader className="flex flex-row items-center justify-between gap-3 pr-8">
           <DialogTitle className="flex items-center gap-2 text-base font-semibold truncate">
             {icon}
-            <span className="truncate">{title || "File Preview"}</span>
+            <span className="font-mono text-sm text-muted-foreground shrink-0">
+              {lotNo}
+            </span>
+            <span className="text-muted-foreground/50">/</span>
+            <span className="truncate">
+              {activeFile?.original_name || "File Preview"}
+            </span>
+            {activeFile && (
+              <span className="hidden sm:inline text-xs font-normal text-muted-foreground shrink-0">
+                ({formatBytes(activeFile.file_size)})
+              </span>
+            )}
           </DialogTitle>
-          {attachmentId && (
+
+          {activeId && (
             <div className="flex items-center gap-2 shrink-0">
               {kind !== "excel" && (
                 <Button variant="outline" size="sm" className="h-9 gap-1.5" asChild>
@@ -115,7 +176,61 @@ export function FilePreviewDialog({
           )}
         </DialogHeader>
 
-        {attachmentId && kind !== "excel" ? (
+        {/* File Switcher Bar (shown whenever there are 2+ files of this kind) */}
+        {files.length > 1 && (
+          <div className="flex shrink-0 items-center gap-2 rounded-lg border bg-muted/30 px-2.5 py-2">
+            <div className="flex items-center gap-1 shrink-0">
+              <Button
+                variant="outline"
+                size="icon-sm"
+                disabled={!hasPrevFile}
+                onClick={() => hasPrevFile && setActiveId(files[activeIndex - 1].id)}
+                title="ไฟล์ก่อนหน้า"
+              >
+                <ChevronLeft className="size-4" />
+              </Button>
+              <span className="px-1.5 text-xs font-medium tabular-nums text-muted-foreground">
+                {activeIndex + 1} / {files.length}
+              </span>
+              <Button
+                variant="outline"
+                size="icon-sm"
+                disabled={!hasNextFile}
+                onClick={() => hasNextFile && setActiveId(files[activeIndex + 1].id)}
+                title="ไฟล์ถัดไป"
+              >
+                <ChevronRight className="size-4" />
+              </Button>
+            </div>
+
+            <div className="h-5 w-px bg-border shrink-0" />
+
+            <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto pb-0.5">
+              {files.map((f) => {
+                const isCurrent = f.id === activeId;
+                return (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setActiveId(f.id)}
+                    title={f.original_name}
+                    className={cn(
+                      "inline-flex max-w-[240px] items-center gap-1.5 rounded-md border px-3 py-1 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer",
+                      isCurrent
+                        ? "border-[#f29eb6] bg-[#FFC9D7] text-[#3b1522] shadow-xs"
+                        : "border-transparent bg-background/70 text-muted-foreground hover:border-border hover:bg-background hover:text-foreground"
+                    )}
+                  >
+                    <span className="truncate">{f.original_name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* File Viewer Body */}
+        {activeId && kind !== "excel" ? (
           <div
             className={cn(
               "min-h-0 flex-1 overflow-hidden rounded-lg border",
@@ -123,12 +238,13 @@ export function FilePreviewDialog({
             )}
           >
             <iframe
+              key={activeId}
               src={inlineUrl}
-              title={title}
+              title={activeFile?.original_name || "File Preview"}
               className="h-full w-full border-0"
             />
           </div>
-        ) : attachmentId && kind === "excel" ? (
+        ) : activeId && kind === "excel" ? (
           <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
             {excelLoading ? (
               <div className="flex flex-1 items-center justify-center gap-2 rounded-lg border bg-muted/20 text-sm text-muted-foreground">
@@ -149,13 +265,16 @@ export function FilePreviewDialog({
               <>
                 {excelData.sheets.length > 1 && (
                   <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto pb-0.5">
+                    <span className="text-xs text-muted-foreground shrink-0 mr-1">
+                      Sheet:
+                    </span>
                     {excelData.sheets.map((sh, idx) => (
                       <button
                         key={sh.name}
                         type="button"
                         onClick={() => setActiveSheetIdx(idx)}
                         className={cn(
-                          "rounded-md border px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer",
+                          "rounded-md border px-3 py-1 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer",
                           idx === activeSheetIdx
                             ? "border-primary bg-primary text-primary-foreground"
                             : "bg-background text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -208,7 +327,8 @@ export function FilePreviewDialog({
 
                 {activeSheet.truncated && (
                   <p className="shrink-0 text-xs text-muted-foreground">
-                    แสดงพรีวิว 300 แถวแรกจากทั้งหมด {activeSheet.totalRows.toLocaleString()} แถว — กด{" "}
+                    แสดงพรีวิว 300 แถวแรกจากทั้งหมด{" "}
+                    {activeSheet.totalRows.toLocaleString()} แถว — กด{" "}
                     <strong>ดาวน์โหลด</strong> เพื่อดูทั้งหมดใน Microsoft Excel
                   </p>
                 )}

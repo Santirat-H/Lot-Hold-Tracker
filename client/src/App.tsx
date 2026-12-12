@@ -107,9 +107,10 @@ export default function App() {
   const [importOpen, setImportOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [filePreview, setFilePreview] = useState<{
-    id: number;
+    lotId: number;
+    lotNo: string;
+    attachmentId: number;
     kind: AttachmentKind;
-    title: string;
   } | null>(null);
 
   const showingTable = activePage === "lots" || activeFolder !== null;
@@ -397,8 +398,8 @@ export default function App() {
                       onSortChange={handleSortChange}
                       onPageChange={setPage}
                       onSelectLot={(lot: LotRecord) => setSelectedLotId(lot.id)}
-                      onPreviewFile={(id, kind, title) =>
-                        setFilePreview({ id, kind, title })
+                      onPreviewFile={(lotId, lotNo, attachmentId, kind) =>
+                        setFilePreview({ lotId, lotNo, attachmentId, kind })
                       }
                       onOpenImport={() => setImportOpen(true)}
                       folderName={activeFolder?.name ?? null}
@@ -422,8 +423,8 @@ export default function App() {
                       }
                       onClose={() => setSelectedLotId(null)}
                       onDataChanged={() => void fetchLots()}
-                      onPreviewFile={(id, kind, title) =>
-                        setFilePreview({ id, kind, title })
+                      onPreviewFile={(lotId, lotNo, attachmentId, kind) =>
+                        setFilePreview({ lotId, lotNo, attachmentId, kind })
                       }
                       activeFolderName={activeFolder?.name ?? null}
                       onRemoveFromFolder={(lotId, lotNo) =>
@@ -477,9 +478,10 @@ export default function App() {
 
         <FilePreviewDialog
           open={Boolean(filePreview)}
-          attachmentId={filePreview?.id ?? null}
+          lotId={filePreview?.lotId ?? null}
+          lotNo={filePreview?.lotNo ?? ""}
           kind={filePreview?.kind ?? "pdf"}
-          title={filePreview?.title ?? ""}
+          initialAttachmentId={filePreview?.attachmentId ?? null}
           onClose={() => setFilePreview(null)}
         />
 

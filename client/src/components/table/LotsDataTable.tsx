@@ -47,7 +47,12 @@ interface LotsDataTableProps {
   onSortChange: (colId: string) => void;
   onPageChange: (page: number) => void;
   onSelectLot: (lot: LotRecord) => void;
-  onPreviewFile: (attachmentId: number, kind: AttachmentKind, title: string) => void;
+  onPreviewFile: (
+    lotId: number,
+    lotNo: string,
+    attachmentId: number,
+    kind: AttachmentKind
+  ) => void;
   onOpenImport: () => void;
   folderName?: string | null;
   onAddLotToFolder?: () => void;
@@ -324,7 +329,7 @@ export function LotsDataTable({
                 size="sm"
                 onClick={(e) => {
                   e.stopPropagation();
-                  onPreviewFile(id, "pdf", `${lot.Lot} — ${name || "PDF"}`);
+                  onPreviewFile(lot.id, lot.Lot, id, "pdf");
                 }}
                 className="h-7 gap-1.5 px-2.5 text-xs"
                 title={name || "เปิดดู PDF"}
@@ -351,6 +356,7 @@ export function LotsDataTable({
               <div className="text-center text-muted-foreground/40">—</div>
             );
           }
+          const cnt = lot.html_attachment_count ?? 1;
           return (
             <div className="flex justify-center">
               <Button
@@ -359,17 +365,17 @@ export function LotsDataTable({
                 size="sm"
                 onClick={(e) => {
                   e.stopPropagation();
-                  onPreviewFile(
-                    lot.html_attachment_id!,
-                    "html",
-                    `${lot.Lot} — ${lot.html_attachment_name || "HTML"}`
-                  );
+                  onPreviewFile(lot.id, lot.Lot, lot.html_attachment_id!, "html");
                 }}
                 className="h-7 gap-1.5 px-2.5 text-xs"
-                title={lot.html_attachment_name || "เปิดดู HTML"}
+                title={
+                  cnt > 1
+                    ? `${cnt} ไฟล์ HTML (คลิกเพื่อดูและสลับไฟล์)`
+                    : lot.html_attachment_name || "เปิดดู HTML"
+                }
               >
                 <FileCode2 className="size-3.5 text-sky-500" />
-                <span>HTML</span>
+                <span>{cnt > 1 ? `HTML (${cnt})` : "HTML"}</span>
               </Button>
             </div>
           );
@@ -390,6 +396,7 @@ export function LotsDataTable({
               <div className="text-center text-muted-foreground/40">—</div>
             );
           }
+          const cnt = lot.excel_attachment_count ?? 1;
           return (
             <div className="flex justify-center">
               <Button
@@ -398,17 +405,17 @@ export function LotsDataTable({
                 size="sm"
                 onClick={(e) => {
                   e.stopPropagation();
-                  onPreviewFile(
-                    lot.excel_attachment_id!,
-                    "excel",
-                    `${lot.Lot} — ${lot.excel_attachment_name || "Excel"}`
-                  );
+                  onPreviewFile(lot.id, lot.Lot, lot.excel_attachment_id!, "excel");
                 }}
                 className="h-7 gap-1.5 px-2.5 text-xs"
-                title={lot.excel_attachment_name || "เปิดดู Excel"}
+                title={
+                  cnt > 1
+                    ? `${cnt} ไฟล์ Excel (คลิกเพื่อดูและสลับไฟล์)`
+                    : lot.excel_attachment_name || "เปิดดู Excel"
+                }
               >
                 <FileSpreadsheet className="size-3.5 text-emerald-500" />
-                <span>Excel</span>
+                <span>{cnt > 1 ? `Excel (${cnt})` : "Excel"}</span>
               </Button>
             </div>
           );

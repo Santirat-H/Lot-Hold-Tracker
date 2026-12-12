@@ -8,9 +8,9 @@ import type { AttachmentKind, LotAttachmentRecord } from "../types.js";
 
 export const attachmentsRouter = Router();
 
-const uploadFile = multer({
+const uploadFiles = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 50 * 1024 * 1024 },
+  limits: { fileSize: 50 * 1024 * 1024, files: 20 },
 });
 
 const VALID_KINDS = new Set<AttachmentKind>(["pdf", "html", "excel"]);
@@ -69,7 +69,20 @@ function validateAndResolveMime(
   return null;
 }
 
-function handleUploadAttachment(
+function getUploadedFileList(req: Request): Express.Multer.File[] {
+  const files: Express.Multer.File[] = [];
+  if (req.file) files.push(req.file);
+  if (Array.isArray(req.files)) {
+    files.push(...req.files);
+  } else if (req.files && typeof req.files === "object") {
+    for (const arr of Object.values(req.files)) {
+      if (Array.isArray(arr)) files.push(...arr);
+    }
+  }
+  return files;
+}
+
+function handleUploadAttachments(
   req: Request,
   res: Response,
   kind: AttachmentKind
@@ -86,67 +99,89 @@ function handleUploadAttachment(
     return;
   }
 
-  if (!req.file) {
+  const incoming = getUploadedFileList(req);
+  if (incoming.length === 0) {
     res.status(400).json({ error: "กรุณาเลือกไฟล์" });
     return;
   }
 
-  const originalName = decodeFilename(req.file.originalname);
-  const resolvedMime = validateAndResolveMime(
-    kind,
-    originalName,
-    req.file.mimetype
-  );
+  // Validate all uploaded files first before mutating storage/DB
+  const prepared: Array<{
+    file: Express.Multer.File;
+    originalName: string;
+    mime: string;
+  }> = [];
 
-  if (!resolvedMime) {
-    const label =
-      kind === "pdf"
-        ? ".pdf"
-        : kind === "html"
-        ? ".html / .htm"
-        : ".xlsx / .xls / .xlsm / .csv";
-    res.status(400).json({ error: `รองรับเฉพาะไฟล์ ${label} เท่านั้น` });
-    return;
+  for (const f of incoming) {
+    const originalName = decodeFilename(f.originalname);
+    const resolvedMime = validateAndResolveMime(kind, originalName, f.mimetype);
+    if (!resolvedMime) {
+      const label =
+        kind === "pdf"
+          ? ".pdf"
+          : kind === "html"
+          ? ".html / .htm"
+          : ".xlsx / .xls / .xlsm / .csv";
+      res.status(400).json({
+        error: `ไฟล์ "${originalName}" ไม่ถูกต้อง (รองรับเฉพาะ ${label})`,
+      });
+      return;
+    }
+    prepared.push({ file: f, originalName, mime: resolvedMime });
   }
 
-  // 1 file per kind per lot: replace only existing attachment of this same file_kind
   const lotDir = path.join(PDF_DIR, String(lotId));
   fs.mkdirSync(lotDir, { recursive: true });
 
-  const existingOfKind = db
-    .prepare(
-      "SELECT id, stored_name FROM lot_attachments WHERE lot_id = ? AND file_kind = ?"
-    )
-    .all(lotId, kind) as Array<{ id: number; stored_name: string }>;
+  // PDF stays single-file per lot (replaces previous PDF);
+  // HTML and Excel allow multiple files per lot (append).
+  if (kind === "pdf") {
+    const existingPdf = db
+      .prepare(
+        "SELECT id, stored_name FROM lot_attachments WHERE lot_id = ? AND file_kind = 'pdf'"
+      )
+      .all(lotId) as Array<{ id: number; stored_name: string }>;
 
-  for (const att of existingOfKind) {
-    const fullPath = path.join(lotDir, att.stored_name);
-    if (fs.existsSync(fullPath)) {
-      fs.rmSync(fullPath, { force: true });
+    for (const att of existingPdf) {
+      const fullPath = path.join(lotDir, att.stored_name);
+      if (fs.existsSync(fullPath)) fs.rmSync(fullPath, { force: true });
     }
+    db.prepare(
+      "DELETE FROM lot_attachments WHERE lot_id = ? AND file_kind = 'pdf'"
+    ).run(lotId);
   }
-  db.prepare(
-    "DELETE FROM lot_attachments WHERE lot_id = ? AND file_kind = ?"
-  ).run(lotId, kind);
 
+  const filesToSave = kind === "pdf" ? [prepared[0]] : prepared;
   const fallbackName =
     kind === "pdf"
       ? "document.pdf"
       : kind === "html"
       ? "report.html"
       : "data.xlsx";
-  const safeName = sanitizeFilename(originalName, fallbackName);
-  const storedName = `${kind}_${Date.now()}_${safeName}`;
-  const fullPath = path.join(lotDir, storedName);
-  fs.writeFileSync(fullPath, req.file.buffer);
 
   const now = getLocalTimestamp();
-  const result = db
-    .prepare(
-      `INSERT INTO lot_attachments (lot_id, file_kind, original_name, stored_name, file_size, mime_type, uploaded_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
-    )
-    .run(lotId, kind, originalName, storedName, req.file.size, resolvedMime, now);
+  const insertStmt = db.prepare(
+    `INSERT INTO lot_attachments (lot_id, file_kind, original_name, stored_name, file_size, mime_type, uploaded_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
+  );
+
+  const insertedIds: number[] = [];
+  filesToSave.forEach((item, idx) => {
+    const safeName = sanitizeFilename(item.originalName, fallbackName);
+    const storedName = `${kind}_${Date.now()}_${idx}_${safeName}`;
+    const fullPath = path.join(lotDir, storedName);
+    fs.writeFileSync(fullPath, item.file.buffer);
+    const r = insertStmt.run(
+      lotId,
+      kind,
+      item.originalName,
+      storedName,
+      item.file.size,
+      item.mime,
+      now
+    );
+    insertedIds.push(Number(r.lastInsertRowid));
+  });
 
   const attachments = db
     .prepare(
@@ -155,28 +190,59 @@ function handleUploadAttachment(
     .all(lotId) as unknown as LotAttachmentRecord[];
 
   res.status(201).json({
-    attachment: attachments.find((a) => a.id === Number(result.lastInsertRowid)),
+    uploadedCount: insertedIds.length,
+    attachment: attachments.find((a) => a.id === insertedIds[0]) ?? null,
     attachments,
   });
 }
 
-// Unified upload route: POST /api/lots/:id/attachments/:kind (pdf | html | excel)
+// List attachments of a lot (optionally filtered by kind)
+attachmentsRouter.get("/lots/:id/attachments", (req, res) => {
+  const lotId = Number.parseInt(req.params.id, 10);
+  if (!Number.isFinite(lotId)) {
+    res.status(400).json({ error: "Invalid lot ID" });
+    return;
+  }
+
+  const kindParam = String(req.query.kind ?? "").toLowerCase() as AttachmentKind;
+  if (kindParam && VALID_KINDS.has(kindParam)) {
+    const attachments = db
+      .prepare(
+        "SELECT * FROM lot_attachments WHERE lot_id = ? AND file_kind = ? ORDER BY uploaded_at DESC, id DESC"
+      )
+      .all(lotId, kindParam) as unknown as LotAttachmentRecord[];
+    res.json({ attachments });
+    return;
+  }
+
+  const attachments = db
+    .prepare(
+      "SELECT * FROM lot_attachments WHERE lot_id = ? ORDER BY uploaded_at DESC, id DESC"
+    )
+    .all(lotId) as unknown as LotAttachmentRecord[];
+  res.json({ attachments });
+});
+
+// Unified upload route supporting single ("file") or multiple ("files")
 attachmentsRouter.post(
   "/lots/:id/attachments/:kind",
-  uploadFile.single("file"),
+  uploadFiles.fields([
+    { name: "files", maxCount: 20 },
+    { name: "file", maxCount: 20 },
+  ]),
   (req, res) => {
     const kind = String(req.params.kind).toLowerCase() as AttachmentKind;
     if (!VALID_KINDS.has(kind)) {
       res.status(400).json({ error: "ประเภทไฟล์ไม่ถูกต้อง (รองรับ pdf, html, excel)" });
       return;
     }
-    handleUploadAttachment(req, res, kind);
+    handleUploadAttachments(req, res, kind);
   }
 );
 
 // Backward-compatible PDF upload route
-attachmentsRouter.post("/lots/:id/pdf", uploadFile.single("file"), (req, res) => {
-  handleUploadAttachment(req, res, "pdf");
+attachmentsRouter.post("/lots/:id/pdf", uploadFiles.single("file"), (req, res) => {
+  handleUploadAttachments(req, res, "pdf");
 });
 
 attachmentsRouter.get("/attachments/:id/file", (req, res) => {

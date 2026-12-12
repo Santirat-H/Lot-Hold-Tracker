@@ -87,8 +87,10 @@ export interface LotRecord extends Record<ExcelColumn, string> {
   pdf_attachment_name: string | null;
   html_attachment_id: number | null;
   html_attachment_name: string | null;
+  html_attachment_count: number;
   excel_attachment_id: number | null;
   excel_attachment_name: string | null;
+  excel_attachment_count: number;
 }
 
 export interface ImportBatchRecord {

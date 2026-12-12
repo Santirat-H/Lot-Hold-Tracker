@@ -100,13 +100,25 @@ export const api = {
     });
   },
 
-  uploadAttachment(
+  getLotAttachments(
+    lotId: number,
+    kind?: AttachmentKind
+  ): Promise<{ attachments: LotAttachmentRecord[] }> {
+    const q = kind ? `?kind=${encodeURIComponent(kind)}` : "";
+    return request(`/api/lots/${lotId}/attachments${q}`);
+  },
+
+  uploadAttachments(
     lotId: number,
     kind: AttachmentKind,
-    file: File
-  ): Promise<{ attachment: LotAttachmentRecord; attachments: LotAttachmentRecord[] }> {
+    files: File[]
+  ): Promise<{
+    uploadedCount: number;
+    attachment: LotAttachmentRecord | null;
+    attachments: LotAttachmentRecord[];
+  }> {
     const fd = new FormData();
-    fd.append("file", file);
+    for (const f of files) fd.append("files", f);
     return request(`/api/lots/${lotId}/attachments/${kind}`, {
       method: "POST",
       body: fd,
