@@ -164,7 +164,7 @@ export function AddLotsToFolderDialog({
         </div>
 
         {/* Candidates List */}
-        <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border bg-card/30 p-1.5">
+        <div className="min-h-0 flex-1 overflow-y-auto rounded-xl border bg-background/60 p-2.5">
           {loading && candidates.length === 0 ? (
             <p className="py-10 text-center text-sm text-muted-foreground">
               กำลังโหลดรายการ Lot...
@@ -174,45 +174,51 @@ export function AddLotsToFolderDialog({
               ไม่พบ Lot ในระบบ (ลองนำเข้าไฟล์ Excel ก่อน หรือลองคำค้นหาอื่น)
             </p>
           ) : (
-            <div className="space-y-1">
+            <div className="space-y-2">
               {candidates.map((item) => {
                 const alreadyIn = Boolean(item.in_folder);
-                const checked = alreadyIn || selectedSet.has(item.id);
+                const isSelected = !alreadyIn && selectedSet.has(item.id);
+                const checked = alreadyIn || isSelected;
                 return (
                   <label
                     key={item.id}
                     className={cn(
-                      "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors",
+                      "flex items-center gap-3.5 rounded-lg border px-3.5 py-3 text-sm transition-all",
                       alreadyIn
-                        ? "cursor-default opacity-55"
-                        : "cursor-pointer hover:bg-accent",
-                      !alreadyIn && checked && "bg-accent/60"
+                        ? "cursor-default border-border/40 bg-muted/20 opacity-55"
+                        : isSelected
+                        ? "cursor-pointer border-[#f29eb6] bg-[#FFC9D7]/20 shadow-xs ring-1 ring-[#FFC9D7]/40 dark:border-[#FFC9D7]/65 dark:bg-[#FFC9D7]/15"
+                        : "cursor-pointer border-border/60 bg-muted/40 hover:border-border hover:bg-muted/70"
                     )}
                   >
                     <Checkbox
                       checked={checked}
                       disabled={alreadyIn}
                       onCheckedChange={() => !alreadyIn && toggleLot(item.id)}
+                      className={cn(
+                        isSelected &&
+                          "data-[state=checked]:border-[#f29eb6] data-[state=checked]:bg-[#FFC9D7] data-[state=checked]:text-[#3b1522]"
+                      )}
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-xs font-semibold text-muted-foreground">
+                        <span className="font-mono text-sm font-bold tracking-tight text-foreground">
                           {item.Lot}
                         </span>
                         {item.Cust_Assy_Lot && (
-                          <span className="font-mono text-xs text-muted-foreground/80">
+                          <span className="font-mono text-xs text-muted-foreground">
                             · {item.Cust_Assy_Lot}
                           </span>
                         )}
                         {item.Cust_Code && (
-                          <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+                          <span className="rounded bg-background/80 border border-border/60 px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
                             {item.Cust_Code}
                           </span>
                         )}
                       </div>
                       {item.latest_comment ? (
                         <p
-                          className="mt-1 flex items-start gap-1.5 text-sm font-medium leading-snug text-foreground line-clamp-2"
+                          className="mt-1.5 flex items-start gap-1.5 text-sm font-medium leading-snug text-foreground/95 line-clamp-2"
                           title={item.latest_comment}
                         >
                           <MessageSquareText className="mt-0.5 size-3.5 shrink-0 text-pink-400" />
