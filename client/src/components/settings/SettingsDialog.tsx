@@ -607,7 +607,7 @@ export function SettingsDialog({
               </Label>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <div className="space-y-1">
-                  <Label className="text-[11px] text-amber-500">Holdtime เตือน (≥)</Label>
+                  <Label className="text-[11px] text-amber-500">Holdtime เตือน (≥ วัน)</Label>
                   <Input
                     type="number"
                     value={holdWarn}
@@ -616,7 +616,7 @@ export function SettingsDialog({
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label className="text-[11px] text-rose-500">Holdtime ด่วน (≥)</Label>
+                  <Label className="text-[11px] text-rose-500">Holdtime ด่วน (≥ วัน)</Label>
                   <Input
                     type="number"
                     value={holdDanger}

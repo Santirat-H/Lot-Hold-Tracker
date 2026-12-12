@@ -201,6 +201,17 @@ export interface ImportBatchRecord {
   created_at: string;
 }
 
+export interface SheetSummaryInfo {
+  name: string;
+  valid: boolean;
+  reason?: string;
+  headerRowIndex: number;
+  rowCount: number;
+  inferredDate: string | null;
+  detectedColumnsCount: number;
+  hasStatusOrComment: boolean;
+}
+
 export interface ImportPreviewRow {
   action: "insert" | "update";
   Lot: string;
@@ -217,6 +228,8 @@ export interface ImportPreviewRow {
   Reason: string;
   importedStatus: string;
   importedComment: string;
+  occurrencesCount: number;
+  latestSheet: string;
   existingStatusName: string | null;
   existingHistoryCount: number;
   existingAttachmentCount: number;
@@ -226,11 +239,16 @@ export interface ImportPreviewRow {
 export interface ImportPreviewResponse {
   filename: string;
   sheetNames: string[];
-  selectedSheet: string;
+  sheetsInfo: SheetSummaryInfo[];
+  selectedSheets: string[];
+  sheetOrder: "ltr" | "rtl";
+  reportDate: string | null;
   headerRowIndex: number;
   detectedColumns: string[];
   missingColumns: string[];
   hasStatusOrCommentColumns: boolean;
+  skippedSummaryRows: number;
+  forwardFilledRows: number;
   totalRows: number;
   distinctCustCodes: Array<{ value: string; count: number }>;
   distinctAttenDisps: Array<{ value: string; count: number }>;
@@ -239,10 +257,12 @@ export interface ImportPreviewResponse {
     attenDisps: string[];
   };
   summary: {
-    matchedRows: number;
-    duplicatesInFile: number;
+    matchedRawRows: number;
+    matchedUniqueLots: number;
+    repeatedAcrossSheets: number;
     newCount: number;
     existingCount: number;
+    estimatedHistoryEntries: number;
   };
   previewRows: ImportPreviewRow[];
 }

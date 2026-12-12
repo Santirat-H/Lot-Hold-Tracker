@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  ArrowLeftRight,
   CheckCircle2,
   FileSpreadsheet,
+  Layers,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
   Upload,
   X,
 } from "lucide-react";
@@ -21,13 +24,6 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import {
   Table,
   TableBody,
@@ -66,7 +62,8 @@ export function ImportExcelDialog({
   const [committing, setCommitting] = useState(false);
 
   const [preview, setPreview] = useState<ImportPreviewResponse | null>(null);
-  const [selectedSheet, setSelectedSheet] = useState<string | undefined>(undefined);
+  const [selectedSheets, setSelectedSheets] = useState<string[]>([]);
+  const [sheetOrder, setSheetOrder] = useState<"ltr" | "rtl">("ltr");
   const [custCodes, setCustCodes] = useState<string[]>([]);
   const [attenDisps, setAttenDisps] = useState<string[]>([]);
   const [importDate, setImportDate] = useState<string>(getTodayStr());
@@ -76,7 +73,8 @@ export function ImportExcelDialog({
   const resetState = () => {
     setFile(null);
     setPreview(null);
-    setSelectedSheet(undefined);
+    setSelectedSheets([]);
+    setSheetOrder("ltr");
     setCustCodes(savedFilter.custCodes);
     setAttenDisps(savedFilter.attenDisps);
     setImportDate(getTodayStr());
@@ -95,25 +93,39 @@ export function ImportExcelDialog({
   const runPreview = async (
     targetFile: File,
     opts: {
-      sheetName?: string;
+      sheetNames?: string[];
+      sheetOrder?: "ltr" | "rtl";
       custCodes?: string[];
       attenDisps?: string[];
       useSavedFilter?: boolean;
+      isInitial?: boolean;
     }
   ) => {
     setLoadingPreview(true);
     try {
       const data = await api.previewExcel({
         file: targetFile,
-        sheetName: opts.sheetName,
+        sheetNames: opts.sheetNames,
+        sheetOrder: opts.sheetOrder ?? sheetOrder,
         custCodes: opts.custCodes,
         attenDisps: opts.attenDisps,
         useSavedFilter: opts.useSavedFilter,
       });
       setPreview(data);
-      setSelectedSheet(data.selectedSheet);
+      setSelectedSheets(data.selectedSheets);
+      setSheetOrder(data.sheetOrder);
       setCustCodes(data.appliedFilter.custCodes);
       setAttenDisps(data.appliedFilter.attenDisps);
+
+      if (opts.isInitial) {
+        if (data.reportDate) {
+          setImportDate(data.reportDate);
+        }
+        // Auto-enable importing Status & Comment when uploading an old personal Excel file that already has them
+        if (data.hasStatusOrCommentColumns) {
+          setImportExistingStatusComment(true);
+        }
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "อ่านไฟล์ Excel ไม่สำเร็จ");
       if (!preview) setFile(null);
@@ -125,7 +137,51 @@ export function ImportExcelDialog({
   const handleFileSelect = (picked: File | undefined) => {
     if (!picked) return;
     setFile(picked);
-    void runPreview(picked, { useSavedFilter: true });
+    void runPreview(picked, { useSavedFilter: true, isInitial: true });
+  };
+
+  const toggleSheet = (name: string) => {
+    if (!file || !preview) return;
+    const validNames = preview.sheetsInfo.filter((s) => s.valid).map((s) => s.name);
+    const next = selectedSheets.includes(name)
+      ? selectedSheets.filter((s) => s !== name)
+      : validNames.filter((n) => selectedSheets.includes(n) || n === name);
+
+    if (next.length === 0) {
+      toast.warning("ต้องเลือกอย่างน้อย 1 Sheet");
+      return;
+    }
+    setSelectedSheets(next);
+    void runPreview(file, {
+      sheetNames: next,
+      sheetOrder,
+      custCodes,
+      attenDisps,
+    });
+  };
+
+  const selectAllValidSheets = () => {
+    if (!file || !preview) return;
+    const validNames = preview.sheetsInfo.filter((s) => s.valid).map((s) => s.name);
+    setSelectedSheets(validNames);
+    void runPreview(file, {
+      sheetNames: validNames,
+      sheetOrder,
+      custCodes,
+      attenDisps,
+    });
+  };
+
+  const toggleSheetOrder = () => {
+    if (!file) return;
+    const nextOrder: "ltr" | "rtl" = sheetOrder === "ltr" ? "rtl" : "ltr";
+    setSheetOrder(nextOrder);
+    void runPreview(file, {
+      sheetNames: selectedSheets,
+      sheetOrder: nextOrder,
+      custCodes,
+      attenDisps,
+    });
   };
 
   const toggleCustCode = (val: string) => {
@@ -136,7 +192,8 @@ export function ImportExcelDialog({
     setCustCodes(next);
     setSaveFilterAsDefault(true);
     void runPreview(file, {
-      sheetName: selectedSheet,
+      sheetNames: selectedSheets,
+      sheetOrder,
       custCodes: next,
       attenDisps,
     });
@@ -150,19 +207,10 @@ export function ImportExcelDialog({
     setAttenDisps(next);
     setSaveFilterAsDefault(true);
     void runPreview(file, {
-      sheetName: selectedSheet,
+      sheetNames: selectedSheets,
+      sheetOrder,
       custCodes,
       attenDisps: next,
-    });
-  };
-
-  const handleSheetChange = (sheet: string) => {
-    if (!file) return;
-    setSelectedSheet(sheet);
-    void runPreview(file, {
-      sheetName: sheet,
-      custCodes,
-      attenDisps,
     });
   };
 
@@ -172,7 +220,8 @@ export function ImportExcelDialog({
     try {
       const res = await api.commitExcel({
         file,
-        sheetName: selectedSheet,
+        sheetNames: selectedSheets,
+        sheetOrder,
         custCodes,
         attenDisps,
         importDate,
@@ -180,7 +229,11 @@ export function ImportExcelDialog({
         importExistingStatusComment,
       });
       toast.success(
-        `นำเข้าสำเร็จ ${res.matchedRows} รายการ (ใหม่ ${res.insertedRows} / อัปเดตเดิม ${res.updatedRows})`
+        `นำเข้าสำเร็จ ${res.matchedRows} Lot (ใหม่ +${res.insertedRows} / อัปเดต ${res.updatedRows}${
+          res.importedHistoryCount > 0
+            ? ` / History +${res.importedHistoryCount}`
+            : ""
+        })`
       );
       onImported({
         insertedRows: res.insertedRows,
@@ -194,19 +247,23 @@ export function ImportExcelDialog({
     }
   };
 
+  const validSheets = preview?.sheetsInfo.filter((s) => s.valid) ?? [];
+  const invalidSheets = preview?.sheetsInfo.filter((s) => !s.valid) ?? [];
+  const isMultiSheet = validSheets.length > 1;
+  const orderedPreviewSheets = preview?.selectedSheets ?? [];
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[90vh] w-[94vw] max-w-4xl sm:max-w-4xl flex-col gap-4 p-5">
+      <DialogContent className="flex max-h-[92vh] w-[95vw] max-w-4xl sm:max-w-4xl flex-col gap-4 p-5">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-base">
             <FileSpreadsheet className="size-4" />
-            <span>นำเข้าไฟล์ Excel ประจำวัน (Smart Import)</span>
+            <span>นำเข้าไฟล์ Excel (Daily Report / ไฟล์เก่าหลาย Sheet)</span>
           </DialogTitle>
           <DialogDescription className="text-xs">
-            ลากไฟล์ Excel รวมจากอีเมลเข้ามา ระบบจะกรองตาม{" "}
-            <span className="font-mono text-foreground">Cust_Code</span> และ{" "}
-            <span className="font-mono text-foreground">ATTEN_DISP</span>{" "}
-            พร้อมอัปเดต Lot เดิมทับข้อมูลล่าสุดโดยเก็บ History & PDF ไว้ครบ 100%
+            รองรับทั้ง <strong>ไฟล์ Daily จากเมล</strong> (ตัดหัวกระดาษ 2 แถวบน + แถว Sum + เติมกลุ่ม{" "}
+            <span className="font-mono text-foreground">Cust_Code</span> อัตโนมัติ) และ{" "}
+            <strong>ไฟล์เก่าหลาย Sheet</strong> (รวม Lot ไม่ซ้ำ + ต่อ History ข้ามวันให้อัตโนมัติ)
           </DialogDescription>
         </DialogHeader>
 
@@ -245,44 +302,31 @@ export function ImportExcelDialog({
             </div>
             <p className="text-sm font-medium">
               {loadingPreview
-                ? "กำลังอ่านและวิเคราะห์ไฟล์ Excel..."
+                ? "กำลังสแกนทุก Sheet และวิเคราะห์ไฟล์ Excel..."
                 : "คลิกเพื่อเลือกไฟล์ หรือ ลากไฟล์ Excel (.xlsx / .xls / .csv) มาวางที่นี่"}
             </p>
             <p className="text-xs text-muted-foreground">
               {savedFilter.custCodes.length > 0 || savedFilter.attenDisps.length > 0
-                ? `จะใช้เงื่อนไขกรองเริ่มต้นอัตโนมัติ: Cust_Code (${
+                ? `เงื่อนไขกรองเริ่มต้น: Cust_Code (${
                     savedFilter.custCodes.join(", ") || "ทั้งหมด"
                   }) • ATTEN_DISP (${savedFilter.attenDisps.join(", ") || "ทั้งหมด"})`
-                : "คุณสามารถเลือกติ๊กกรอง Cust_Code และ ATTEN_DISP ได้ทันทีหลังเลือกไฟล์"}
+                : "รองรับทั้งไฟล์ Daily รายวัน และไฟล์เก่าที่มีหลายสิบ Sheet หลายเดือน"}
             </p>
           </div>
         ) : preview ? (
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
-            {/* File info bar */}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/30 px-3 py-2 text-xs">
-              <div className="flex items-center gap-2 min-w-0">
-                <FileSpreadsheet className="size-4 text-emerald-500 shrink-0" />
-                <span className="font-medium truncate">{preview.filename}</span>
-                <span className="text-muted-foreground shrink-0">
-                  (หัวตารางแถวที่ {preview.headerRowIndex} • พบ {preview.detectedColumns.length}/26 คอลัมน์)
-                </span>
-              </div>
+            {/* File info & Auto-cleaning summary bar */}
+            <div className="rounded-md border bg-muted/30 px-3 py-2 text-xs space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <FileSpreadsheet className="size-4 text-emerald-500 shrink-0" />
+                  <span className="font-medium truncate">{preview.filename}</span>
+                  <span className="text-muted-foreground shrink-0">
+                    (หัวตารางแถวที่ {preview.headerRowIndex} • พบ{" "}
+                    {preview.detectedColumns.length}/26 คอลัมน์)
+                  </span>
+                </div>
 
-              <div className="flex items-center gap-2">
-                {preview.sheetNames.length > 1 && (
-                  <Select value={selectedSheet} onValueChange={handleSheetChange}>
-                    <SelectTrigger size="sm" className="h-7 text-xs">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {preview.sheetNames.map((s) => (
-                        <SelectItem key={s} value={s} className="text-xs">
-                          Sheet: {s}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                )}
                 <Button
                   variant="ghost"
                   size="xs"
@@ -293,11 +337,128 @@ export function ImportExcelDialog({
                   เปลี่ยนไฟล์
                 </Button>
               </div>
+
+              {(preview.skippedSummaryRows > 0 ||
+                preview.forwardFilledRows > 0 ||
+                preview.reportDate) && (
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                  <Sparkles className="size-3 text-amber-500 shrink-0" />
+                  <span>ปรับข้อมูลอัตโนมัติ:</span>
+                  {preview.reportDate && (
+                    <Badge variant="secondary" className="text-[10px] font-normal">
+                      วันที่รายงาน {preview.reportDate}
+                    </Badge>
+                  )}
+                  {preview.forwardFilledRows > 0 && (
+                    <Badge variant="secondary" className="text-[10px] font-normal">
+                      เติมกลุ่ม Area/Cust_Code ให้ {preview.forwardFilledRows} แถว
+                    </Badge>
+                  )}
+                  {preview.skippedSummaryRows > 0 && (
+                    <Badge variant="secondary" className="text-[10px] font-normal">
+                      ตัดแถว Sum/ขีดคั่นออก {preview.skippedSummaryRows} แถว
+                    </Badge>
+                  )}
+                </div>
+              )}
             </div>
+
+            {/* Multi-Sheet Selector Panel (automatically shown when workbook has >1 valid sheets!) */}
+            {isMultiSheet && (
+              <div className="rounded-lg border p-3 space-y-2.5 bg-card/40">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <Layers className="size-3.5 text-foreground" />
+                    <Label className="text-xs font-semibold">
+                      พบไฟล์หลาย Sheet ({selectedSheets.length}/{validSheets.length} ชีตที่เลือก)
+                    </Label>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      onClick={toggleSheetOrder}
+                      className="h-6 gap-1 text-[11px]"
+                      title="กำหนดลำดับวันของชีต เพื่อให้ History เรียงจากเก่าไปใหม่ได้ถูกต้อง"
+                    >
+                      <ArrowLeftRight className="size-3" />
+                      <span>
+                        ลำดับอ่าน:{" "}
+                        {sheetOrder === "ltr"
+                          ? "ซ้าย → ขวา (เก่า→ใหม่)"
+                          : "ขวา → ซ้าย (เก่า→ใหม่)"}
+                      </span>
+                    </Button>
+
+                    {selectedSheets.length < validSheets.length && (
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        onClick={selectAllValidSheets}
+                        className="h-6 text-[11px]"
+                      >
+                        เลือกทุกชีต
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
+                {orderedPreviewSheets.length >= 2 && (
+                  <p className="text-[11px] text-muted-foreground">
+                    จะอ่านไล่จากเก่าสุด{" "}
+                    <span className="font-mono text-foreground">
+                      {orderedPreviewSheets[0]}
+                    </span>{" "}
+                    → ใหม่สุด{" "}
+                    <span className="font-mono text-foreground">
+                      {orderedPreviewSheets[orderedPreviewSheets.length - 1]}
+                    </span>{" "}
+                    (Lot ล่าสุดจะทับค่าจากชีตเก่า ส่วน Status & Comment ที่เปลี่ยนไปจะต่อเป็น History)
+                  </p>
+                )}
+
+                <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
+                  {validSheets.map((sh) => {
+                    const active = selectedSheets.includes(sh.name);
+                    return (
+                      <button
+                        key={sh.name}
+                        type="button"
+                        onClick={() => toggleSheet(sh.name)}
+                        className={cn(
+                          "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] transition-colors cursor-pointer",
+                          active
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "bg-background text-muted-foreground hover:bg-accent hover:text-foreground"
+                        )}
+                        title={
+                          sh.inferredDate
+                            ? `เดาวันที่จากชื่อชีต: ${sh.inferredDate}`
+                            : undefined
+                        }
+                      >
+                        <span>{sh.name}</span>
+                        <span className="opacity-70">({sh.rowCount})</span>
+                      </button>
+                    );
+                  })}
+                  {invalidSheets.map((sh) => (
+                    <span
+                      key={sh.name}
+                      className="inline-flex items-center gap-1 rounded-md border border-dashed px-2 py-0.5 text-[11px] text-muted-foreground/60"
+                      title={sh.reason}
+                    >
+                      <span>{sh.name}</span>
+                      <span>(ข้าม)</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Interactive Cust_Code & ATTEN_DISP Filter Chips */}
             <div className="grid gap-3 md:grid-cols-2">
-              {/* Cust_Code chips */}
               <div className="rounded-lg border p-3 space-y-2">
                 <div className="flex items-center justify-between">
                   <Label className="text-xs font-semibold">
@@ -314,7 +475,8 @@ export function ImportExcelDialog({
                         setCustCodes([]);
                         setSaveFilterAsDefault(true);
                         void runPreview(file, {
-                          sheetName: selectedSheet,
+                          sheetNames: selectedSheets,
+                          sheetOrder,
                           custCodes: [],
                           attenDisps,
                         });
@@ -348,7 +510,6 @@ export function ImportExcelDialog({
                 </div>
               </div>
 
-              {/* ATTEN_DISP chips */}
               <div className="rounded-lg border p-3 space-y-2">
                 <div className="flex items-center justify-between">
                   <Label className="text-xs font-semibold">
@@ -365,7 +526,8 @@ export function ImportExcelDialog({
                         setAttenDisps([]);
                         setSaveFilterAsDefault(true);
                         void runPreview(file, {
-                          sheetName: selectedSheet,
+                          sheetNames: selectedSheets,
+                          sheetOrder,
                           custCodes,
                           attenDisps: [],
                         });
@@ -403,20 +565,24 @@ export function ImportExcelDialog({
             {/* Summary KPI cards */}
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <div className="rounded-lg border bg-card p-2.5">
-                <div className="text-[11px] text-muted-foreground">ทั้งหมดในไฟล์</div>
+                <div className="text-[11px] text-muted-foreground">
+                  แถวทั้งหมด{isMultiSheet ? ` (${selectedSheets.length} ชีต)` : ""}
+                </div>
                 <div className="mt-0.5 text-lg font-bold tabular-nums">
                   {preview.totalRows.toLocaleString()}
                 </div>
               </div>
               <div className="rounded-lg border bg-card p-2.5">
-                <div className="text-[11px] text-muted-foreground">ตรงเงื่อนไข</div>
+                <div className="text-[11px] text-muted-foreground">
+                  Unique Lot ที่ตรงเงื่อนไข
+                </div>
                 <div className="mt-0.5 text-lg font-bold tabular-nums">
-                  {preview.summary.matchedRows.toLocaleString()}
+                  {preview.summary.matchedUniqueLots.toLocaleString()}
                 </div>
               </div>
               <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-2.5">
                 <div className="text-[11px] text-emerald-600 dark:text-emerald-400">
-                  Lot ใหม่ (Status ว่าง)
+                  Lot ใหม่ที่จะเพิ่ม
                 </div>
                 <div className="mt-0.5 text-lg font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
                   +{preview.summary.newCount.toLocaleString()}
@@ -436,8 +602,8 @@ export function ImportExcelDialog({
               <div className="flex items-center gap-2 rounded-md border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs text-sky-700 dark:text-sky-300">
                 <ShieldCheck className="size-4 shrink-0" />
                 <span>
-                  พบ Lot เดิม {preview.summary.existingCount} รายการ — ระบบจะทับเฉพาะข้อมูลจาก Excel (เช่น Holdtime, Aging_DC) โดย{" "}
-                  <strong>ไม่ลบ Status, Comment History และไฟล์ PDF เดิม</strong> และจะไม่มีแถวซ้ำแน่นอน
+                  พบ Lot เดิมในระบบ {preview.summary.existingCount} รายการ — ระบบจะทับเฉพาะข้อมูลจาก Excel โดย{" "}
+                  <strong>ไม่ลบ Status, Comment History และไฟล์ PDF เดิม</strong> และไม่มีแถวซ้ำแน่นอน
                 </span>
               </div>
             )}
@@ -446,8 +612,12 @@ export function ImportExcelDialog({
             <div className="rounded-lg border overflow-hidden">
               <div className="flex items-center justify-between border-b bg-muted/40 px-3 py-1.5 text-[11px] text-muted-foreground">
                 <span>
-                  ตัวอย่างข้อมูลที่จะนำเข้า (แสดง {preview.previewRows.length} จาก{" "}
-                  {preview.summary.matchedRows} รายการ)
+                  ตัวอย่างข้อมูล (แสดง {preview.previewRows.length} จาก{" "}
+                  {preview.summary.matchedUniqueLots} Lot
+                  {preview.summary.repeatedAcrossSheets > 0
+                    ? ` • รวมแถวที่ซ้ำข้ามชีต ${preview.summary.repeatedAcrossSheets} แถว`
+                    : ""}
+                  )
                 </span>
                 {loadingPreview && (
                   <span className="inline-flex items-center gap-1">
@@ -455,7 +625,7 @@ export function ImportExcelDialog({
                   </span>
                 )}
               </div>
-              <div className="max-h-52 overflow-auto">
+              <div className="max-h-48 overflow-auto">
                 <Table>
                   <TableHeader>
                     <TableRow className="hover:bg-transparent">
@@ -465,6 +635,9 @@ export function ImportExcelDialog({
                       <TableHead>Cust_Code</TableHead>
                       <TableHead>ATTEN_DISP</TableHead>
                       <TableHead>Holdtime</TableHead>
+                      {preview.hasStatusOrCommentColumns && (
+                        <TableHead>Status / Comment ในไฟล์</TableHead>
+                      )}
                       <TableHead>Reason</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -472,7 +645,7 @@ export function ImportExcelDialog({
                     {preview.previewRows.length === 0 ? (
                       <TableRow>
                         <TableCell
-                          colSpan={7}
+                          colSpan={preview.hasStatusOrCommentColumns ? 8 : 7}
                           className="h-20 text-center text-xs text-muted-foreground"
                         >
                           ไม่มีแถวข้อมูลที่ตรงกับตัวกรองที่เลือก
@@ -482,28 +655,28 @@ export function ImportExcelDialog({
                       preview.previewRows.map((row) => (
                         <TableRow key={row.Lot}>
                           <TableCell>
-                            {row.action === "insert" ? (
-                              <Badge
-                                variant="outline"
-                                className="border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 text-[10px]"
-                              >
-                                ใหม่
-                              </Badge>
-                            ) : (
-                              <div className="flex items-center gap-1">
+                            <div className="flex items-center gap-1">
+                              {row.action === "insert" ? (
+                                <Badge
+                                  variant="outline"
+                                  className="border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 text-[10px]"
+                                >
+                                  ใหม่
+                                </Badge>
+                              ) : (
                                 <Badge
                                   variant="outline"
                                   className="border-sky-500/40 bg-sky-500/10 text-sky-600 dark:text-sky-300 text-[10px]"
                                 >
                                   อัปเดตทับ
                                 </Badge>
-                                {row.existingHistoryCount > 0 && (
-                                  <span className="text-[10px] text-muted-foreground">
-                                    (เก็บ {row.existingHistoryCount} ประวัติ)
-                                  </span>
-                                )}
-                              </div>
-                            )}
+                              )}
+                              {row.occurrencesCount > 1 && (
+                                <span className="text-[10px] text-muted-foreground">
+                                  ({row.occurrencesCount} ชีต)
+                                </span>
+                              )}
+                            </div>
                           </TableCell>
                           <TableCell className="font-mono font-medium">
                             {row.Lot}
@@ -518,7 +691,14 @@ export function ImportExcelDialog({
                               ? `${row.prevHoldtime} → ${row.Holdtime}`
                               : row.Holdtime || "—"}
                           </TableCell>
-                          <TableCell className="max-w-[180px] truncate">
+                          {preview.hasStatusOrCommentColumns && (
+                            <TableCell className="max-w-[180px] truncate text-[11px]">
+                              {[row.importedStatus, row.importedComment]
+                                .filter(Boolean)
+                                .join(" · ") || "—"}
+                            </TableCell>
+                          )}
+                          <TableCell className="max-w-[160px] truncate">
                             {row.Reason || "—"}
                           </TableCell>
                         </TableRow>
@@ -532,7 +712,9 @@ export function ImportExcelDialog({
             {/* Import options */}
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/20 p-3">
               <div className="flex items-center gap-2">
-                <Label className="text-xs whitespace-nowrap">วันที่นำเข้า:</Label>
+                <Label className="text-xs whitespace-nowrap">
+                  {isMultiSheet ? "วันที่สำรอง (หากชื่อชีตไม่ใช่วันที่):" : "วันที่นำเข้า:"}
+                </Label>
                 <Input
                   type="date"
                   value={importDate}
@@ -559,7 +741,12 @@ export function ImportExcelDialog({
                       }
                     />
                     <span>
-                      นำเข้าคอลัมน์ Status & Comment ที่มีอยู่ในไฟล์นี้ด้วย (สำหรับไฟล์เก่า)
+                      นำเข้าคอลัมน์ Status & Comment ที่มีอยู่ในไฟล์นี้เป็น History{" "}
+                      {preview.summary.estimatedHistoryEntries > 0 && (
+                        <strong className="text-foreground">
+                          (~{preview.summary.estimatedHistoryEntries} รายการ)
+                        </strong>
+                      )}
                     </span>
                   </label>
                 )}
@@ -576,7 +763,7 @@ export function ImportExcelDialog({
             size="sm"
             disabled={
               !preview ||
-              preview.summary.matchedRows === 0 ||
+              preview.summary.matchedUniqueLots === 0 ||
               committing ||
               loadingPreview
             }
@@ -587,7 +774,7 @@ export function ImportExcelDialog({
             <span>
               {committing
                 ? "กำลังนำเข้า..."
-                : `ยืนยันนำเข้า (${preview?.summary.matchedRows ?? 0} รายการ)`}
+                : `ยืนยันนำเข้า (${preview?.summary.matchedUniqueLots ?? 0} Lot)`}
             </span>
           </Button>
         </DialogFooter>

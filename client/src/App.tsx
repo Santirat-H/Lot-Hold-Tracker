@@ -40,8 +40,8 @@ const DEFAULT_VISIBLE_COLUMNS = [
 const DEFAULT_SETTINGS: AppSettingsPayload = {
   importFilter: { custCodes: [], attenDisps: [] },
   agingThresholds: {
-    holdtimeWarn: 24,
-    holdtimeDanger: 72,
+    holdtimeWarn: 5,
+    holdtimeDanger: 14,
     agingDcWarn: 7,
     agingDcDanger: 14,
   },

@@ -128,14 +128,18 @@ export const api = {
 
   previewExcel(options: {
     file: File;
-    sheetName?: string;
+    sheetNames?: string[];
+    sheetOrder?: "ltr" | "rtl";
     custCodes?: string[];
     attenDisps?: string[];
     useSavedFilter?: boolean;
   }): Promise<ImportPreviewResponse> {
     const fd = new FormData();
     fd.append("file", options.file);
-    if (options.sheetName) fd.append("sheetName", options.sheetName);
+    if (options.sheetNames && options.sheetNames.length > 0) {
+      fd.append("sheetNames", JSON.stringify(options.sheetNames));
+    }
+    if (options.sheetOrder) fd.append("sheetOrder", options.sheetOrder);
     if (options.useSavedFilter) {
       fd.append("useSavedFilter", "true");
     } else {
@@ -150,7 +154,8 @@ export const api = {
 
   commitExcel(options: {
     file: File;
-    sheetName?: string;
+    sheetNames?: string[];
+    sheetOrder: "ltr" | "rtl";
     custCodes: string[];
     attenDisps: string[];
     importDate: string;
@@ -161,11 +166,14 @@ export const api = {
     insertedRows: number;
     updatedRows: number;
     matchedRows: number;
-    duplicatesInFile: number;
+    importedHistoryCount: number;
   }> {
     const fd = new FormData();
     fd.append("file", options.file);
-    if (options.sheetName) fd.append("sheetName", options.sheetName);
+    if (options.sheetNames && options.sheetNames.length > 0) {
+      fd.append("sheetNames", JSON.stringify(options.sheetNames));
+    }
+    fd.append("sheetOrder", options.sheetOrder);
     fd.append("custCodes", JSON.stringify(options.custCodes));
     fd.append("attenDisps", JSON.stringify(options.attenDisps));
     fd.append("importDate", options.importDate);
