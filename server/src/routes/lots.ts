@@ -81,6 +81,7 @@ interface NormalizedListQuery {
   attenDisps: string[];
   statusIds: string[];
   comments: string[];
+  holdTimeTiers: string[];
   hasPdf: string;
   dateField: string;
   dateFrom: string;
@@ -129,6 +130,7 @@ function parseListParams(source: Record<string, unknown>): NormalizedListQuery {
     attenDisps: toStringArray(source.attenDisps),
     statusIds: toStringArray(source.statusIds),
     comments,
+    holdTimeTiers: toStringArray(source.holdTimeTiers),
     hasPdf: String(source.hasPdf || "all"),
     dateField: String(source.dateField || "first_seen_date"),
     dateFrom: String(source.dateFrom || "").trim(),
@@ -224,6 +226,28 @@ function handleListLots(q: NormalizedListQuery, res: Response): void {
         `EXISTS (SELECT 1 FROM lot_history h WHERE h.lot_id = l.id AND TRIM(h.comment) IN (${placeholders}))`
       );
       params.push(...q.comments);
+    }
+
+    // Multi-select Hold Time color-tier filter:
+    // red >= 15 | orange >= 7 & < 15 | yellow >= 3 & < 7 | green < 3
+    if (q.holdTimeTiers.length > 0) {
+      const isNum = `(TRIM(l."Holdtime") != '' AND (TRIM(l."Holdtime") GLOB '[0-9]*' OR TRIM(l."Holdtime") GLOB '.[0-9]*'))`;
+      const numVal = `CAST(REPLACE(TRIM(l."Holdtime"), ',', '') AS REAL)`;
+      const tierParts: string[] = [];
+      for (const tier of q.holdTimeTiers) {
+        if (tier === "red") {
+          tierParts.push(`(${isNum} AND ${numVal} >= 15)`);
+        } else if (tier === "orange") {
+          tierParts.push(`(${isNum} AND ${numVal} >= 7 AND ${numVal} < 15)`);
+        } else if (tier === "yellow") {
+          tierParts.push(`(${isNum} AND ${numVal} >= 3 AND ${numVal} < 7)`);
+        } else if (tier === "green") {
+          tierParts.push(`(${isNum} AND ${numVal} < 3)`);
+        }
+      }
+      if (tierParts.length > 0) {
+        conditions.push(`(${tierParts.join(" OR ")})`);
+      }
     }
 
     // PDF filter
@@ -348,6 +372,17 @@ function handleListLots(q: NormalizedListQuery, res: Response): void {
       )
       .all() as Array<{ value: string; lot_count: number }>;
 
+    const holdTierCountsRow = db
+      .prepare(
+        `SELECT
+           SUM(CASE WHEN TRIM("Holdtime") != '' AND (TRIM("Holdtime") GLOB '[0-9]*' OR TRIM("Holdtime") GLOB '.[0-9]*') AND CAST(REPLACE(TRIM("Holdtime"), ',', '') AS REAL) >= 15 THEN 1 ELSE 0 END) AS red_cnt,
+           SUM(CASE WHEN TRIM("Holdtime") != '' AND (TRIM("Holdtime") GLOB '[0-9]*' OR TRIM("Holdtime") GLOB '.[0-9]*') AND CAST(REPLACE(TRIM("Holdtime"), ',', '') AS REAL) >= 7 AND CAST(REPLACE(TRIM("Holdtime"), ',', '') AS REAL) < 15 THEN 1 ELSE 0 END) AS orange_cnt,
+           SUM(CASE WHEN TRIM("Holdtime") != '' AND (TRIM("Holdtime") GLOB '[0-9]*' OR TRIM("Holdtime") GLOB '.[0-9]*') AND CAST(REPLACE(TRIM("Holdtime"), ',', '') AS REAL) >= 3 AND CAST(REPLACE(TRIM("Holdtime"), ',', '') AS REAL) < 7 THEN 1 ELSE 0 END) AS yellow_cnt,
+           SUM(CASE WHEN TRIM("Holdtime") != '' AND (TRIM("Holdtime") GLOB '[0-9]*' OR TRIM("Holdtime") GLOB '.[0-9]*') AND CAST(REPLACE(TRIM("Holdtime"), ',', '') AS REAL) < 3 THEN 1 ELSE 0 END) AS green_cnt
+         FROM lots`
+      )
+      .get() as Record<string, number | null>;
+
     res.json({
       items,
       total,
@@ -370,6 +405,12 @@ function handleListLots(q: NormalizedListQuery, res: Response): void {
           value: c.value,
           lotCount: Number(c.lot_count),
         })),
+        holdTimeCounts: {
+          red: Number(holdTierCountsRow?.red_cnt ?? 0),
+          orange: Number(holdTierCountsRow?.orange_cnt ?? 0),
+          yellow: Number(holdTierCountsRow?.yellow_cnt ?? 0),
+          green: Number(holdTierCountsRow?.green_cnt ?? 0),
+        },
       },
     });
   } catch (err) {

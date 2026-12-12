@@ -1,5 +1,6 @@
 import type {
   AppSettingsPayload,
+  HoldTimeTier,
   ImportBatchRecord,
   ImportPreviewResponse,
   LotAttachmentRecord,
@@ -37,6 +38,7 @@ export interface LotsQueryParams {
   attenDisps?: string[];
   statusIds?: string[];
   comments?: string[];
+  holdTimeTiers?: HoldTimeTier[];
   hasPdf?: "all" | "yes" | "no";
   dateField?: "first_seen_date" | "last_seen_date" | "Holddate";
   dateFrom?: string;

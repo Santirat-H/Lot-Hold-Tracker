@@ -28,7 +28,7 @@ import {
 import { StatusBadge } from "@/components/StatusBadge";
 import { HoldTimeBadge } from "@/components/HoldTimeBadge";
 import type { LotRecord } from "@/lib/types";
-import { cn, copyToClipboard } from "@/lib/utils";
+import { cn, copyToClipboard, parseNumericValue } from "@/lib/utils";
 
 interface LotsDataTableProps {
   items: LotRecord[];
@@ -48,6 +48,8 @@ interface LotsDataTableProps {
   onPreviewPdf: (attachmentId: number, title: string) => void;
   onOpenImport: () => void;
 }
+
+const CENTERED_COLUMNS = new Set(["Status", "Holdtime", "PDF"]);
 
 const EXTRA_EXCEL_COLUMNS: Array<{
   id: keyof LotRecord;
@@ -84,20 +86,18 @@ const EXTRA_EXCEL_COLUMNS: Array<{
 ];
 
 /**
- * Generates a modern monochromatic stepped pink shade from deep berry-pink (left)
- * to soft blush-pink (right), preserving crisp white text readability across all columns.
+ * Starts at exact #FFC9D7 (rgb 255, 201, 215) on the leftmost column
+ * and steps smoothly lighter toward #FFF4F7 (rgb 255, 244, 247) to the right.
  */
 function getPinkHeaderStyle(colIndex: number, totalCols: number): CSSProperties {
   const t = totalCols <= 1 ? 0 : colIndex / (totalCols - 1);
-  const hue = 336 + t * 8; // 336 -> 344 (pure modern rose-pink family)
-  const sat = 66 + t * 8; // 66% -> 74%
-  const lightTop = 34 + t * 26; // 34% (deep pink) -> 60% (soft pink)
-  const lightBottom = Math.max(28, lightTop - 4);
+  const r = 255;
+  const g = Math.round(201 + t * (244 - 201));
+  const b = Math.round(215 + t * (247 - 215));
   return {
-    background: `linear-gradient(180deg, hsl(${hue.toFixed(1)} ${sat.toFixed(1)}% ${lightTop.toFixed(1)}%) 0%, hsl(${hue.toFixed(1)} ${sat.toFixed(1)}% ${lightBottom.toFixed(1)}%) 100%)`,
+    backgroundColor: `rgb(${r}, ${g}, ${b})`,
     boxShadow:
-      colIndex > 0 ? "inset 1px 0 0 rgba(255, 255, 255, 0.16)" : undefined,
-    textShadow: "0 1px 1px rgba(0, 0, 0, 0.16)",
+      colIndex > 0 ? "inset 1px 0 0 rgba(190, 24, 93, 0.11)" : undefined,
   };
 }
 
@@ -126,20 +126,44 @@ export function LotsDataTable({
     if (ok) toast.success(`คัดลอก ${label}: ${value}`);
   };
 
+  // Compute uniform Holdtime badge width fitted tightly to the largest/widest value currently shown
+  const holdTimeFixedChars = useMemo(() => {
+    let maxVal = -Infinity;
+    let maxValLen = 0;
+    let maxStrLen = 0;
+
+    for (const item of items) {
+      const raw = (item.Holdtime ?? "").trim();
+      if (!raw) continue;
+      if (raw.length > maxStrLen) maxStrLen = raw.length;
+      const n = parseNumericValue(raw);
+      if (n !== null && n > maxVal) {
+        maxVal = n;
+        maxValLen = raw.length;
+      }
+    }
+
+    const chars = Math.max(maxValLen, maxStrLen);
+    return chars > 0 ? chars : undefined;
+  }, [items]);
+
   const renderSortIcon = (colId: string) => {
-    if (sortBy !== colId) return <ArrowUpDown className="size-3.5 text-white/60" />;
+    if (sortBy !== colId) return <ArrowUpDown className="size-3.5 text-[#5c2336]/55" />;
     return sortDir === "asc" ? (
-      <ArrowUp className="size-3.5 text-white" />
+      <ArrowUp className="size-3.5 text-[#3b1522]" />
     ) : (
-      <ArrowDown className="size-3.5 text-white" />
+      <ArrowDown className="size-3.5 text-[#3b1522]" />
     );
   };
 
-  const renderSortableHeader = (colId: string, label: string) => (
+  const renderSortableHeader = (colId: string, label: string, centered = false) => (
     <button
       type="button"
       onClick={() => onSortChange(colId)}
-      className="inline-flex items-center gap-1.5 text-white/95 hover:text-white cursor-pointer"
+      className={cn(
+        "inline-flex items-center gap-1.5 text-[#3b1522] hover:text-[#1f0911] cursor-pointer",
+        centered && "justify-center w-full"
+      )}
     >
       <span>{label}</span>
       {renderSortIcon(colId)}
@@ -200,12 +224,14 @@ export function LotsDataTable({
 
     defs.push({
       id: "Status",
-      header: () => renderSortableHeader("status_name", "Status"),
+      header: () => renderSortableHeader("status_name", "Status", true),
       cell: ({ row }) => (
-        <StatusBadge
-          name={row.original.status_name}
-          color={row.original.status_color}
-        />
+        <div className="flex justify-center">
+          <StatusBadge
+            name={row.original.status_name}
+            color={row.original.status_color}
+          />
+        </div>
       ),
     });
 
@@ -234,8 +260,15 @@ export function LotsDataTable({
       if (col.id === "Holdtime") {
         defs.push({
           id: "Holdtime",
-          header: () => renderSortableHeader("Holdtime", "Holdtime (วัน)"),
-          cell: ({ row }) => <HoldTimeBadge value={row.original.Holdtime} />,
+          header: () => renderSortableHeader("Holdtime", "Holdtime (วัน)", true),
+          cell: ({ row }) => (
+            <div className="flex justify-center">
+              <HoldTimeBadge
+                value={row.original.Holdtime}
+                fixedWidthChars={holdTimeFixedChars}
+              />
+            </div>
+          ),
         });
         continue;
       }
@@ -265,36 +298,42 @@ export function LotsDataTable({
     if (visibleSet.has("PDF")) {
       defs.push({
         id: "PDF",
-        header: () => <span className="text-white/95">PDF</span>,
+        header: () => (
+          <div className="w-full text-center text-[#3b1522]">PDF</div>
+        ),
         cell: ({ row }) => {
           const lot = row.original;
           if (!lot.primary_attachment_id) {
-            return <span className="text-muted-foreground/40">—</span>;
+            return (
+              <div className="text-center text-muted-foreground/40">—</div>
+            );
           }
           return (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={(e) => {
-                e.stopPropagation();
-                onPreviewPdf(
-                  lot.primary_attachment_id!,
-                  `${lot.Lot} — ${lot.primary_attachment_name || "PDF"}`
-                );
-              }}
-              className="h-7 gap-1.5 px-2.5 text-xs"
-            >
-              <FileText className="size-3.5 text-rose-500" />
-              <span>PDF</span>
-            </Button>
+            <div className="flex justify-center">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onPreviewPdf(
+                    lot.primary_attachment_id!,
+                    `${lot.Lot} — ${lot.primary_attachment_name || "PDF"}`
+                  );
+                }}
+                className="h-7 gap-1.5 px-2.5 text-xs"
+              >
+                <FileText className="size-3.5 text-rose-500" />
+                <span>PDF</span>
+              </Button>
+            </div>
           );
         },
       });
     }
 
     return defs;
-  }, [visibleColumns, sortBy, sortDir, onPreviewPdf]);
+  }, [visibleColumns, sortBy, sortDir, onPreviewPdf, holdTimeFixedChars]);
 
   const table = useReactTable({
     data: items,
@@ -332,20 +371,26 @@ export function LotsDataTable({
               const totalCols = headerGroup.headers.length;
               return (
                 <TableRow key={headerGroup.id} className="hover:bg-transparent">
-                  {headerGroup.headers.map((header, idx) => (
-                    <TableHead
-                      key={header.id}
-                      style={getPinkHeaderStyle(idx, totalCols)}
-                      className="h-12 border-b-0 text-xs font-semibold tracking-wide text-white"
-                    >
-                      {header.isPlaceholder
-                        ? null
-                        : flexRender(
-                            header.column.columnDef.header,
-                            header.getContext()
-                          )}
-                    </TableHead>
-                  ))}
+                  {headerGroup.headers.map((header, idx) => {
+                    const isCentered = CENTERED_COLUMNS.has(header.column.id);
+                    return (
+                      <TableHead
+                        key={header.id}
+                        style={getPinkHeaderStyle(idx, totalCols)}
+                        className={cn(
+                          "h-12 border-b border-[#f0b4c4] text-xs font-semibold tracking-wide text-[#3b1522]",
+                          isCentered && "text-center"
+                        )}
+                      >
+                        {header.isPlaceholder
+                          ? null
+                          : flexRender(
+                              header.column.columnDef.header,
+                              header.getContext()
+                            )}
+                      </TableHead>
+                    );
+                  })}
                 </TableRow>
               );
             })}
@@ -383,11 +428,20 @@ export function LotsDataTable({
                       isSelected && "bg-accent/70 hover:bg-accent"
                     )}
                   >
-                    {row.getVisibleCells().map((cell) => (
-                      <TableCell key={cell.id}>
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                      </TableCell>
-                    ))}
+                    {row.getVisibleCells().map((cell) => {
+                      const isCentered = CENTERED_COLUMNS.has(cell.column.id);
+                      return (
+                        <TableCell
+                          key={cell.id}
+                          className={cn(isCentered && "text-center")}
+                        >
+                          {flexRender(
+                            cell.column.columnDef.cell,
+                            cell.getContext()
+                          )}
+                        </TableCell>
+                      );
+                    })}
                   </TableRow>
                 );
               })

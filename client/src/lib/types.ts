@@ -169,6 +169,8 @@ export interface LotRecord extends Record<ExcelColumn, string> {
   primary_attachment_name: string | null;
 }
 
+export type HoldTimeTier = "red" | "orange" | "yellow" | "green";
+
 export interface CommentFacet {
   value: string;
   lotCount: number;
@@ -186,6 +188,7 @@ export interface LotsListResponse {
     custCodes: string[];
     attenDisps: string[];
     comments: CommentFacet[];
+    holdTimeCounts: Record<HoldTimeTier, number>;
   };
 }
 

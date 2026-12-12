@@ -12,6 +12,7 @@ import { useTheme } from "@/hooks/use-theme";
 import { api } from "@/lib/api";
 import type {
   AppSettingsPayload,
+  HoldTimeTier,
   LotRecord,
   LotsListResponse,
   QuickTabId,
@@ -59,6 +60,9 @@ export default function App() {
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [selectedStatusIds, setSelectedStatusIds] = useState<string[]>([]);
   const [selectedComments, setSelectedComments] = useState<string[]>([]);
+  const [selectedHoldTimeTiers, setSelectedHoldTimeTiers] = useState<
+    HoldTimeTier[]
+  >([]);
   const [sortBy, setSortBy] = useState("id");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [page, setPage] = useState(1);
@@ -72,7 +76,12 @@ export default function App() {
     totalPages: 1,
     latestImportDate: null,
     tabCounts: EMPTY_COUNTS,
-    facets: { custCodes: [], attenDisps: [], comments: [] },
+    facets: {
+      custCodes: [],
+      attenDisps: [],
+      comments: [],
+      holdTimeCounts: { red: 0, orange: 0, yellow: 0, green: 0 },
+    },
   });
   const [loadingLots, setLoadingLots] = useState(true);
   const [initialTabResolved, setInitialTabResolved] = useState(false);
@@ -124,6 +133,7 @@ export default function App() {
         search: debouncedSearch,
         statusIds: selectedStatusIds,
         comments: selectedComments,
+        holdTimeTiers: selectedHoldTimeTiers,
         sortBy,
         sortDir,
         page,
@@ -147,6 +157,7 @@ export default function App() {
     debouncedSearch,
     selectedStatusIds,
     selectedComments,
+    selectedHoldTimeTiers,
     sortBy,
     sortDir,
     page,
@@ -196,6 +207,7 @@ export default function App() {
     setDebouncedSearch("");
     setSelectedStatusIds([]);
     setSelectedComments([]);
+    setSelectedHoldTimeTiers([]);
     setPage(1);
   };
 
@@ -242,6 +254,12 @@ export default function App() {
               if (activeTab === "blank" && vals.length > 0) {
                 setActiveTab("all");
               }
+              setPage(1);
+            }}
+            holdTimeCounts={listData.facets.holdTimeCounts}
+            selectedHoldTimeTiers={selectedHoldTimeTiers}
+            onSelectedHoldTimeTiersChange={(vals) => {
+              setSelectedHoldTimeTiers(vals);
               setPage(1);
             }}
             visibleColumns={settings.visibleColumns}

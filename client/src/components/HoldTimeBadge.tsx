@@ -1,23 +1,27 @@
+import type { CSSProperties } from "react";
 import { cn, parseNumericValue } from "@/lib/utils";
 
 interface HoldTimeBadgeProps {
   value: string | null | undefined;
   showUnit?: boolean;
+  fixedWidthChars?: number;
   className?: string;
 }
 
 export function HoldTimeBadge({
   value,
   showUnit = false,
+  fixedWidthChars,
   className,
 }: HoldTimeBadgeProps) {
   if (!value || !value.trim()) {
     return <span className="text-muted-foreground/50">—</span>;
   }
 
-  const num = parseNumericValue(value);
+  const trimmed = value.trim();
+  const num = parseNumericValue(trimmed);
   if (num === null) {
-    return <span className="font-mono text-sm text-foreground">{value}</span>;
+    return <span className="font-mono text-sm text-foreground">{trimmed}</span>;
   }
 
   let colorClasses: string;
@@ -39,15 +43,21 @@ export function HoldTimeBadge({
       "border-emerald-500/65 bg-emerald-500/15 text-emerald-700 dark:border-emerald-500/55 dark:bg-emerald-500/20 dark:text-emerald-300";
   }
 
+  const widthStyle: CSSProperties | undefined =
+    fixedWidthChars && fixedWidthChars > 0
+      ? { width: `calc(${fixedWidthChars}ch + 1.25rem)` }
+      : undefined;
+
   return (
     <span
+      style={widthStyle}
       className={cn(
-        "inline-flex min-w-[56px] items-center justify-center rounded-md border px-2.5 py-0.5 font-mono text-xs font-semibold tabular-nums whitespace-nowrap",
+        "inline-flex items-center justify-center rounded-md border px-2 py-0.5 font-mono text-xs font-semibold tabular-nums whitespace-nowrap",
         colorClasses,
         className
       )}
     >
-      {value}
+      {trimmed}
       {showUnit ? " วัน" : ""}
     </span>
   );
