@@ -1,5 +1,7 @@
 import type {
   AppSettingsPayload,
+  FolderCandidateLot,
+  FolderRecord,
   HoldTimeTier,
   ImportBatchRecord,
   ImportPreviewResponse,
@@ -33,6 +35,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 
 export interface LotsQueryParams {
   tab: QuickTabId;
+  folderId?: number | null;
   search?: string;
   custCodes?: string[];
   attenDisps?: string[];
@@ -248,6 +251,65 @@ export const api = {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
+    });
+  },
+
+  getFolders(): Promise<{ folders: FolderRecord[] }> {
+    return request<{ folders: FolderRecord[] }>("/api/folders");
+  },
+
+  createFolder(payload: {
+    name: string;
+    description?: string;
+  }): Promise<{ folder: FolderRecord }> {
+    return request("/api/folders", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  updateFolder(
+    id: number,
+    payload: { name?: string; description?: string }
+  ): Promise<{ folder: FolderRecord }> {
+    return request(`/api/folders/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteFolder(id: number): Promise<{ ok: boolean }> {
+    return request(`/api/folders/${id}`, { method: "DELETE" });
+  },
+
+  getFolderCandidates(
+    folderId: number,
+    search = ""
+  ): Promise<{ items: FolderCandidateLot[] }> {
+    const sp = new URLSearchParams();
+    if (search.trim()) sp.set("search", search.trim());
+    return request(`/api/folders/${folderId}/candidates?${sp.toString()}`);
+  },
+
+  addLotsToFolder(
+    folderId: number,
+    lotIds: number[]
+  ): Promise<{ ok: boolean; addedCount: number; folder: FolderRecord }> {
+    return request(`/api/folders/${folderId}/lots`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ lotIds }),
+    });
+  },
+
+  removeLotFromFolder(
+    folderId: number,
+    lotId: number
+  ): Promise<{ ok: boolean; folder: FolderRecord }> {
+    return request(`/api/folders/${folderId}/lots/${lotId}`, {
+      method: "DELETE",
     });
   },
 };

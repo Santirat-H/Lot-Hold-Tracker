@@ -128,6 +128,21 @@ export function initDatabase(): void {
       value_json TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS folders (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL UNIQUE,
+      description TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+    );
+
+    CREATE TABLE IF NOT EXISTS folder_lots (
+      folder_id INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+      lot_id INTEGER NOT NULL REFERENCES lots(id) ON DELETE CASCADE,
+      added_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+      PRIMARY KEY (folder_id, lot_id)
+    );
+
     CREATE UNIQUE INDEX IF NOT EXISTS idx_lots_lot ON lots("Lot");
     CREATE INDEX IF NOT EXISTS idx_lots_cust_assy_lot ON lots("Cust_Assy_Lot");
     CREATE INDEX IF NOT EXISTS idx_lots_cust_code ON lots("Cust_Code");
@@ -137,6 +152,8 @@ export function initDatabase(): void {
     CREATE INDEX IF NOT EXISTS idx_lots_last_seen ON lots(last_seen_date);
     CREATE INDEX IF NOT EXISTS idx_history_lot_id ON lot_history(lot_id, created_at DESC, id DESC);
     CREATE INDEX IF NOT EXISTS idx_attachments_lot_id ON lot_attachments(lot_id);
+    CREATE INDEX IF NOT EXISTS idx_folder_lots_folder ON folder_lots(folder_id);
+    CREATE INDEX IF NOT EXISTS idx_folder_lots_lot ON folder_lots(lot_id);
   `);
 
   // Seed default 8 statuses if empty

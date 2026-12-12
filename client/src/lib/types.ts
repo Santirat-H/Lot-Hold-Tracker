@@ -289,3 +289,25 @@ export interface AppSettingsPayload {
   };
   visibleColumns: string[];
 }
+
+export interface FolderRecord {
+  id: number;
+  name: string;
+  description: string;
+  lot_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FolderCandidateLot {
+  id: number;
+  Lot: string;
+  Cust_Assy_Lot: string;
+  Cust_Code: string;
+  Holdtime: string;
+  Reason: string;
+  latest_comment: string;
+  status_name: string | null;
+  status_color: string | null;
+  in_folder: number;
+}

@@ -14,6 +14,7 @@ import {
   Copy,
   FileSpreadsheet,
   FileText,
+  FolderPlus,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -47,6 +48,8 @@ interface LotsDataTableProps {
   onSelectLot: (lot: LotRecord) => void;
   onPreviewPdf: (attachmentId: number, title: string) => void;
   onOpenImport: () => void;
+  folderName?: string | null;
+  onAddLotToFolder?: () => void;
 }
 
 const CENTERED_COLUMNS = new Set(["Status", "Holdtime", "PDF"]);
@@ -118,6 +121,8 @@ export function LotsDataTable({
   onSelectLot,
   onPreviewPdf,
   onOpenImport,
+  folderName,
+  onAddLotToFolder,
 }: LotsDataTableProps) {
   const handleCopy = async (e: React.MouseEvent, label: string, value: string) => {
     e.stopPropagation();
@@ -345,6 +350,28 @@ export function LotsDataTable({
   const endIndex = Math.min(page * pageSize, total);
 
   if (!loading && allTotal === 0) {
+    if (folderName) {
+      return (
+        <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed bg-card/30 p-12 text-center">
+          <div className="mb-4 flex size-12 items-center justify-center rounded-xl border bg-background">
+            <FolderPlus className="size-6 text-pink-400" />
+          </div>
+          <h2 className="text-base font-semibold">
+            ยังไม่มี Lot ใน "{folderName}"
+          </h2>
+          <p className="mt-1.5 max-w-sm text-sm text-muted-foreground">
+            กดปุ่มเพิ่ม Lot เพื่อเลือก Lot จากตารางหลักเข้ามาจัดกลุ่มติดตามใน Folder นี้
+          </p>
+          {onAddLotToFolder && (
+            <Button className="mt-6 h-10 gap-2 px-5" onClick={onAddLotToFolder}>
+              <FolderPlus className="size-4" />
+              เพิ่ม Lot เข้า Folder
+            </Button>
+          )}
+        </div>
+      );
+    }
+
     return (
       <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed bg-card/30 p-12 text-center">
         <div className="mb-4 flex size-12 items-center justify-center rounded-xl border bg-background">

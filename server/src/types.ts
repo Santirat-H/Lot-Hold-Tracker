@@ -111,3 +111,12 @@ export interface AppSettingsPayload {
   agingThresholds: AgingThresholds;
   visibleColumns: string[];
 }
+
+export interface FolderRecord {
+  id: number;
+  name: string;
+  description: string;
+  lot_count: number;
+  created_at: string;
+  updated_at: string;
+}

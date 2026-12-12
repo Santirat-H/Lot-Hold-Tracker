@@ -76,6 +76,7 @@ function getLotAttachments(lotId: number): LotAttachmentRecord[] {
 
 interface NormalizedListQuery {
   tab: string;
+  folderId: number | null;
   search: string;
   custCodes: string[];
   attenDisps: string[];
@@ -123,8 +124,15 @@ function parseListParams(source: Record<string, unknown>): NormalizedListQuery {
     }
   }
 
+  const rawFolderId = source.folderId;
+  const parsedFolderId =
+    rawFolderId !== undefined && rawFolderId !== null && rawFolderId !== ""
+      ? Number.parseInt(String(rawFolderId), 10)
+      : NaN;
+
   return {
     tab: String(source.tab || "all"),
+    folderId: Number.isFinite(parsedFolderId) ? parsedFolderId : null,
     search: String(source.search || "").trim(),
     custCodes: toStringArray(source.custCodes),
     attenDisps: toStringArray(source.attenDisps),
@@ -151,6 +159,14 @@ function handleListLots(q: NormalizedListQuery, res: Response): void {
     const latestImportDate = getLatestImportDate();
     const conditions: string[] = [];
     const params: Array<string | number> = [];
+
+    // Scope to Improvement Folder if folderId is provided
+    if (q.folderId !== null) {
+      conditions.push(
+        "EXISTS (SELECT 1 FROM folder_lots fl WHERE fl.folder_id = ? AND fl.lot_id = l.id)"
+      );
+      params.push(q.folderId);
+    }
 
     // Quick Tab conditions
     if (q.tab === "blank") {
@@ -323,7 +339,13 @@ function handleListLots(q: NormalizedListQuery, res: Response): void {
       )
       .all(...params, q.pageSize, offset) as unknown as LotRecord[];
 
-    // Compute live counts for all Quick Tabs
+    // Compute live counts for all Quick Tabs (scoped to folder if folderId is active)
+    const folderScopeJoin =
+      q.folderId !== null
+        ? "INNER JOIN folder_lots fl_scope ON fl_scope.lot_id = l.id AND fl_scope.folder_id = ?"
+        : "";
+    const folderScopeParam = q.folderId !== null ? [q.folderId] : [];
+
     const tabCountsRow = db
       .prepare(
         `SELECT
@@ -334,54 +356,59 @@ function handleListLots(q: NormalizedListQuery, res: Response): void {
            SUM(CASE WHEN ? IS NOT NULL AND l.last_seen_date < ? AND COALESCE(s.is_closed, 0) = 0 THEN 1 ELSE 0 END) AS missing_latest_cnt,
            SUM(CASE WHEN COALESCE(s.is_closed, 0) = 1 THEN 1 ELSE 0 END) AS closed_cnt
          FROM lots l
+         ${folderScopeJoin}
          LEFT JOIN statuses s ON s.id = l.current_status_id`
       )
       .get(
         latestImportDate,
         latestImportDate,
         latestImportDate,
-        latestImportDate
+        latestImportDate,
+        ...folderScopeParam
       ) as Record<string, number | null>;
 
     const custFacets = (
       db
         .prepare(
-          `SELECT DISTINCT "Cust_Code" AS val FROM lots WHERE "Cust_Code" != '' ORDER BY "Cust_Code" ASC`
+          `SELECT DISTINCT l."Cust_Code" AS val FROM lots l ${folderScopeJoin} WHERE l."Cust_Code" != '' ORDER BY l."Cust_Code" ASC`
         )
-        .all() as Array<{ val: string }>
+        .all(...folderScopeParam) as Array<{ val: string }>
     ).map((r) => r.val);
 
     const attenFacets = (
       db
         .prepare(
-          `SELECT DISTINCT "ATTEN_DISP" AS val FROM lots WHERE "ATTEN_DISP" != '' ORDER BY "ATTEN_DISP" ASC`
+          `SELECT DISTINCT l."ATTEN_DISP" AS val FROM lots l ${folderScopeJoin} WHERE l."ATTEN_DISP" != '' ORDER BY l."ATTEN_DISP" ASC`
         )
-        .all() as Array<{ val: string }>
+        .all(...folderScopeParam) as Array<{ val: string }>
     ).map((r) => r.val);
 
-    // Distinct non-empty comments across ALL lot_history entries with distinct Lot count
+    // Distinct non-empty comments across ALL lot_history entries (scoped to folder if active)
     const commentFacets = db
       .prepare(
-        `SELECT TRIM(comment) AS value,
-                COUNT(DISTINCT lot_id) AS lot_count,
-                MAX(created_at) AS latest_at
-         FROM lot_history
-         WHERE TRIM(comment) != ''
-         GROUP BY TRIM(comment)
+        `SELECT TRIM(h.comment) AS value,
+                COUNT(DISTINCT h.lot_id) AS lot_count,
+                MAX(h.created_at) AS latest_at
+         FROM lot_history h
+         INNER JOIN lots l ON l.id = h.lot_id
+         ${folderScopeJoin}
+         WHERE TRIM(h.comment) != ''
+         GROUP BY TRIM(h.comment)
          ORDER BY lot_count DESC, latest_at DESC, value ASC`
       )
-      .all() as Array<{ value: string; lot_count: number }>;
+      .all(...folderScopeParam) as Array<{ value: string; lot_count: number }>;
 
     const holdTierCountsRow = db
       .prepare(
         `SELECT
-           SUM(CASE WHEN TRIM("Holdtime") != '' AND (TRIM("Holdtime") GLOB '[0-9]*' OR TRIM("Holdtime") GLOB '.[0-9]*') AND CAST(REPLACE(TRIM("Holdtime"), ',', '') AS REAL) >= 15 THEN 1 ELSE 0 END) AS red_cnt,
-           SUM(CASE WHEN TRIM("Holdtime") != '' AND (TRIM("Holdtime") GLOB '[0-9]*' OR TRIM("Holdtime") GLOB '.[0-9]*') AND CAST(REPLACE(TRIM("Holdtime"), ',', '') AS REAL) >= 7 AND CAST(REPLACE(TRIM("Holdtime"), ',', '') AS REAL) < 15 THEN 1 ELSE 0 END) AS orange_cnt,
-           SUM(CASE WHEN TRIM("Holdtime") != '' AND (TRIM("Holdtime") GLOB '[0-9]*' OR TRIM("Holdtime") GLOB '.[0-9]*') AND CAST(REPLACE(TRIM("Holdtime"), ',', '') AS REAL) >= 3 AND CAST(REPLACE(TRIM("Holdtime"), ',', '') AS REAL) < 7 THEN 1 ELSE 0 END) AS yellow_cnt,
-           SUM(CASE WHEN TRIM("Holdtime") != '' AND (TRIM("Holdtime") GLOB '[0-9]*' OR TRIM("Holdtime") GLOB '.[0-9]*') AND CAST(REPLACE(TRIM("Holdtime"), ',', '') AS REAL) < 3 THEN 1 ELSE 0 END) AS green_cnt
-         FROM lots`
+           SUM(CASE WHEN TRIM(l."Holdtime") != '' AND (TRIM(l."Holdtime") GLOB '[0-9]*' OR TRIM(l."Holdtime") GLOB '.[0-9]*') AND CAST(REPLACE(TRIM(l."Holdtime"), ',', '') AS REAL) >= 15 THEN 1 ELSE 0 END) AS red_cnt,
+           SUM(CASE WHEN TRIM(l."Holdtime") != '' AND (TRIM(l."Holdtime") GLOB '[0-9]*' OR TRIM(l."Holdtime") GLOB '.[0-9]*') AND CAST(REPLACE(TRIM(l."Holdtime"), ',', '') AS REAL) >= 7 AND CAST(REPLACE(TRIM(l."Holdtime"), ',', '') AS REAL) < 15 THEN 1 ELSE 0 END) AS orange_cnt,
+           SUM(CASE WHEN TRIM(l."Holdtime") != '' AND (TRIM(l."Holdtime") GLOB '[0-9]*' OR TRIM(l."Holdtime") GLOB '.[0-9]*') AND CAST(REPLACE(TRIM(l."Holdtime"), ',', '') AS REAL) >= 3 AND CAST(REPLACE(TRIM(l."Holdtime"), ',', '') AS REAL) < 7 THEN 1 ELSE 0 END) AS yellow_cnt,
+           SUM(CASE WHEN TRIM(l."Holdtime") != '' AND (TRIM(l."Holdtime") GLOB '[0-9]*' OR TRIM(l."Holdtime") GLOB '.[0-9]*') AND CAST(REPLACE(TRIM(l."Holdtime"), ',', '') AS REAL) < 3 THEN 1 ELSE 0 END) AS green_cnt
+         FROM lots l
+         ${folderScopeJoin}`
       )
-      .get() as Record<string, number | null>;
+      .get(...folderScopeParam) as Record<string, number | null>;
 
     res.json({
       items,

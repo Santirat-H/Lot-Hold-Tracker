@@ -4,6 +4,7 @@ import cors from "cors";
 import express from "express";
 import { DATA_DIR, initDatabase, PROJECT_ROOT } from "./db.js";
 import { attachmentsRouter } from "./routes/attachments.js";
+import { foldersRouter } from "./routes/folders.js";
 import { importRouter } from "./routes/import.js";
 import { lotsRouter } from "./routes/lots.js";
 import { settingsRouter } from "./routes/settings.js";
@@ -22,6 +23,7 @@ app.get("/api/health", (_req, res) => {
 });
 
 app.use("/api/lots", lotsRouter);
+app.use("/api/folders", foldersRouter);
 app.use("/api/import", importRouter);
 app.use("/api/statuses", statusesRouter);
 app.use("/api", attachmentsRouter);

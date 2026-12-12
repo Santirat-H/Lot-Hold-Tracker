@@ -6,6 +6,7 @@ import {
   Copy,
   Eye,
   FileText,
+  FolderMinus,
   Pencil,
   RefreshCw,
   Trash2,
@@ -47,6 +48,8 @@ interface LotDetailPanelProps {
   onClose: () => void;
   onDataChanged: () => void;
   onPreviewPdf: (attachmentId: number, title: string) => void;
+  activeFolderName?: string | null;
+  onRemoveFromFolder?: (lotId: number, lotNo: string) => void;
 }
 
 const COPYABLE_FIELDS = new Set([
@@ -67,6 +70,8 @@ export function LotDetailPanel({
   onClose,
   onDataChanged,
   onPreviewPdf,
+  activeFolderName,
+  onRemoveFromFolder,
 }: LotDetailPanelProps) {
   const [detail, setDetail] = useState<LotDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -296,13 +301,28 @@ export function LotDetailPanel({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <StatusBadge name={lot.status_name} color={lot.status_color} />
-          {lot.Holdtime && <HoldTimeBadge value={lot.Holdtime} showUnit />}
-          {lot.Cust_Code && (
-            <span className="text-xs font-mono text-muted-foreground">
-              {lot.Cust_Code}
-            </span>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusBadge name={lot.status_name} color={lot.status_color} />
+            {lot.Holdtime && <HoldTimeBadge value={lot.Holdtime} showUnit />}
+            {lot.Cust_Code && (
+              <span className="text-xs font-mono text-muted-foreground">
+                {lot.Cust_Code}
+              </span>
+            )}
+          </div>
+
+          {activeFolderName && onRemoveFromFolder && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:text-destructive"
+              onClick={() => onRemoveFromFolder(lot.id, lot.Lot)}
+              title={`เอา Lot นี้ออกจาก "${activeFolderName}" (ไม่ลบจากระบบหลัก)`}
+            >
+              <FolderMinus className="size-3.5" />
+              <span>เอาออกจาก Folder</span>
+            </Button>
           )}
         </div>
       </div>
