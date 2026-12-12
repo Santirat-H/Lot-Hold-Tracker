@@ -17,11 +17,13 @@
 3. เมื่อใช้งานเสร็จ ให้ปิดหน้าต่าง Command Prompt
 
 ## วิธีรันสำหรับพัฒนา (Dev Mode)
-เปิด 2 terminal:
+รันคำสั่งเดียวที่โฟลเดอร์หลัก (เปิดทั้ง Backend + Frontend พร้อมกัน):
 ```powershell
-npm run dev:server   # API ที่ http://localhost:3456
-npm run dev:client   # Vite dev server ที่ http://localhost:5173
+npm run dev
 ```
+* **Frontend (Vite HMR)**: `http://localhost:5173`
+* **Backend API**: `http://localhost:3456`
+* *(หรือรันแยกได้ด้วย `npm run dev:server` และ `npm run dev:client`)*
 
 เมื่อแก้โค้ดเสร็จ สั่ง build ใหม่เพื่ออัปเดตตัว `start-app.bat`:
 ```powershell
