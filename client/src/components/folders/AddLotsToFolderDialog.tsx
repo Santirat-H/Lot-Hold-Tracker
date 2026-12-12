@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Check, Plus, Search, X } from "lucide-react";
+import { Check, MessageSquareText, Plus, Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -118,7 +118,7 @@ export function AddLotsToFolderDialog({
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="ค้นหาด้วย Lot, Cust_Assy_Lot, Cust_Code, Reason, Comment..."
+              placeholder="ค้นหาด้วย Comment, Lot, Cust_Assy_Lot, Cust_Code..."
               className="h-10 pl-9 pr-9 text-sm"
               autoFocus
             />
@@ -198,12 +198,12 @@ export function AddLotsToFolderDialog({
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono font-medium text-foreground">
+                        <span className="font-mono text-xs font-semibold text-muted-foreground">
                           {item.Lot}
                         </span>
                         {item.Cust_Assy_Lot && (
-                          <span className="font-mono text-xs text-muted-foreground">
-                            {item.Cust_Assy_Lot}
+                          <span className="font-mono text-xs text-muted-foreground/80">
+                            · {item.Cust_Assy_Lot}
                           </span>
                         )}
                         {item.Cust_Code && (
@@ -212,9 +212,17 @@ export function AddLotsToFolderDialog({
                           </span>
                         )}
                       </div>
-                      {(item.Reason || item.latest_comment) && (
-                        <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                          {[item.Reason, item.latest_comment].filter(Boolean).join(" · ")}
+                      {item.latest_comment ? (
+                        <p
+                          className="mt-1 flex items-start gap-1.5 text-sm font-medium leading-snug text-foreground line-clamp-2"
+                          title={item.latest_comment}
+                        >
+                          <MessageSquareText className="mt-0.5 size-3.5 shrink-0 text-pink-400" />
+                          <span className="break-words">{item.latest_comment}</span>
+                        </p>
+                      ) : (
+                        <p className="mt-1 text-xs italic text-muted-foreground/55">
+                          ยังไม่มี Comment
                         </p>
                       )}
                     </div>
