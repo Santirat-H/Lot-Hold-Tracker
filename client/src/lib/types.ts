@@ -169,6 +169,11 @@ export interface LotRecord extends Record<ExcelColumn, string> {
   primary_attachment_name: string | null;
 }
 
+export interface CommentFacet {
+  value: string;
+  lotCount: number;
+}
+
 export interface LotsListResponse {
   items: LotRecord[];
   total: number;
@@ -180,6 +185,7 @@ export interface LotsListResponse {
   facets: {
     custCodes: string[];
     attenDisps: string[];
+    comments: CommentFacet[];
   };
 }
 

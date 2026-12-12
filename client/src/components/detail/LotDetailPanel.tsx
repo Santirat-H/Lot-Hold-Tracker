@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { StatusBadge } from "@/components/StatusBadge";
+import { HoldTimeBadge } from "@/components/HoldTimeBadge";
 import { api } from "@/lib/api";
 import { getStatusColor } from "@/lib/colors";
 import {
@@ -297,10 +298,10 @@ export function LotDetailPanel({
 
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge name={lot.status_name} color={lot.status_color} />
+          {lot.Holdtime && <HoldTimeBadge value={lot.Holdtime} showUnit />}
           {lot.Cust_Code && (
-            <span className="text-xs text-muted-foreground">
+            <span className="text-xs font-mono text-muted-foreground">
               {lot.Cust_Code}
-              {lot.Holdtime ? ` · Hold ${lot.Holdtime} วัน` : ""}
             </span>
           )}
         </div>

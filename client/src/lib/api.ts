@@ -36,6 +36,7 @@ export interface LotsQueryParams {
   custCodes?: string[];
   attenDisps?: string[];
   statusIds?: string[];
+  comments?: string[];
   hasPdf?: "all" | "yes" | "no";
   dateField?: "first_seen_date" | "last_seen_date" | "Holddate";
   dateFrom?: string;
@@ -48,21 +49,11 @@ export interface LotsQueryParams {
 
 export const api = {
   getLots(params: LotsQueryParams): Promise<LotsListResponse> {
-    const sp = new URLSearchParams();
-    sp.set("tab", params.tab);
-    if (params.search) sp.set("search", params.search);
-    if (params.custCodes?.length) sp.set("custCodes", params.custCodes.join(","));
-    if (params.attenDisps?.length) sp.set("attenDisps", params.attenDisps.join(","));
-    if (params.statusIds?.length) sp.set("statusIds", params.statusIds.join(","));
-    if (params.hasPdf && params.hasPdf !== "all") sp.set("hasPdf", params.hasPdf);
-    if (params.dateField) sp.set("dateField", params.dateField);
-    if (params.dateFrom) sp.set("dateFrom", params.dateFrom);
-    if (params.dateTo) sp.set("dateTo", params.dateTo);
-    if (params.sortBy) sp.set("sortBy", params.sortBy);
-    if (params.sortDir) sp.set("sortDir", params.sortDir);
-    if (params.page) sp.set("page", String(params.page));
-    if (params.pageSize) sp.set("pageSize", String(params.pageSize));
-    return request<LotsListResponse>(`/api/lots?${sp.toString()}`);
+    return request<LotsListResponse>("/api/lots/query", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(params),
+    });
   },
 
   getLotDetail(lotId: number): Promise<LotDetailResponse> {

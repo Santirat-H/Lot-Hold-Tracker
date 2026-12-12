@@ -1,5 +1,8 @@
-import { Columns3, Search, X } from "lucide-react";
+import { useMemo } from "react";
+import { ChevronDown, Columns3, Filter, RotateCcw, Search, X } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import {
   DropdownMenu,
@@ -11,13 +14,18 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { ALL_TOGGLEABLE_COLUMNS, type QuickTabId, type StatusRecord } from "@/lib/types";
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import { Separator } from "@/components/ui/separator";
+import { CommentFilterDropdown } from "@/components/table/CommentFilterDropdown";
+import {
+  ALL_TOGGLEABLE_COLUMNS,
+  type CommentFacet,
+  type QuickTabId,
+  type StatusRecord,
+} from "@/lib/types";
 import { getStatusColor } from "@/lib/colors";
 import { cn } from "@/lib/utils";
 
@@ -28,11 +36,15 @@ interface TableToolbarProps {
   search: string;
   onSearchChange: (val: string) => void;
   statuses: StatusRecord[];
-  selectedStatusId: string;
-  onSelectedStatusIdChange: (val: string) => void;
+  selectedStatusIds: string[];
+  onSelectedStatusIdsChange: (vals: string[]) => void;
+  commentFacets: CommentFacet[];
+  selectedComments: string[];
+  onSelectedCommentsChange: (vals: string[]) => void;
   visibleColumns: string[];
   onToggleColumn: (colId: string) => void;
   onResetColumns: () => void;
+  onResetFilters: () => void;
 }
 
 const SIMPLE_TABS: Array<{ id: QuickTabId; label: string }> = [
@@ -48,15 +60,34 @@ export function TableToolbar({
   search,
   onSearchChange,
   statuses,
-  selectedStatusId,
-  onSelectedStatusIdChange,
+  selectedStatusIds,
+  onSelectedStatusIdsChange,
+  commentFacets,
+  selectedComments,
+  onSelectedCommentsChange,
   visibleColumns,
   onToggleColumn,
   onResetColumns,
+  onResetFilters,
 }: TableToolbarProps) {
+  const statusSet = useMemo(() => new Set(selectedStatusIds), [selectedStatusIds]);
+
+  const toggleStatus = (idStr: string) => {
+    if (statusSet.has(idStr)) {
+      onSelectedStatusIdsChange(selectedStatusIds.filter((s) => s !== idStr));
+    } else {
+      onSelectedStatusIdsChange([...selectedStatusIds, idStr]);
+    }
+  };
+
+  const hasFilters =
+    Boolean(search.trim()) ||
+    selectedComments.length > 0 ||
+    selectedStatusIds.length > 0;
+
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
-      {/* Clean 3-tab switcher */}
+      {/* Left: Clean 3-tab switcher */}
       <div className="inline-flex items-center rounded-lg bg-muted p-1">
         {SIMPLE_TABS.map((tab) => {
           const isActive = activeTab === tab.id;
@@ -87,9 +118,10 @@ export function TableToolbar({
         })}
       </div>
 
-      {/* Right controls: Search + Status filter + Columns */}
-      <div className="flex flex-1 flex-wrap items-center justify-end gap-2.5 min-w-[260px]">
-        <div className="relative w-full max-w-sm">
+      {/* Top-Right Controls: Search + Comment Dropdown + Status Box + Columns */}
+      <div className="flex flex-1 flex-wrap items-center justify-end gap-2 min-w-[280px]">
+        {/* Search Box */}
+        <div className="relative w-full max-w-xs">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={search}
@@ -109,37 +141,87 @@ export function TableToolbar({
           )}
         </div>
 
-        {activeTab !== "blank" && (
-          <Select
-            value={selectedStatusId || "__all__"}
-            onValueChange={(v) =>
-              onSelectedStatusIdChange(v === "__all__" ? "" : v)
-            }
-          >
-            <SelectTrigger className="h-9 w-[170px] text-sm">
-              <SelectValue placeholder="ทุกสถานะ" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="__all__">ทุกสถานะ</SelectItem>
+        {/* Searchable Multi-Select Comment Filter Dropdown */}
+        <CommentFilterDropdown
+          options={commentFacets}
+          selected={selectedComments}
+          onChange={onSelectedCommentsChange}
+        />
+
+        {/* Status Filter Box (right next to Search & Comment) */}
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button
+              variant="outline"
+              className={cn(
+                "h-9 gap-2 px-3.5 text-sm font-normal",
+                selectedStatusIds.length > 0 && "border-pink-500/60 bg-pink-500/5"
+              )}
+            >
+              <Filter className="size-4 text-muted-foreground" />
+              <span>Status</span>
+              {selectedStatusIds.length > 0 && (
+                <Badge
+                  variant="secondary"
+                  className="rounded-full bg-pink-500/20 px-2 py-0 text-xs font-semibold text-pink-600 dark:text-pink-300"
+                >
+                  {selectedStatusIds.length}
+                </Badge>
+              )}
+              <ChevronDown className="size-4 opacity-50" />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent align="end" className="w-64 p-2.5">
+            <div className="mb-2 flex items-center justify-between px-1">
+              <span className="text-xs font-semibold text-muted-foreground">
+                กรองตาม Status
+              </span>
+              {selectedStatusIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onSelectedStatusIdsChange([])}
+                  className="text-xs text-rose-500 hover:underline cursor-pointer"
+                >
+                  ล้างทั้งหมด
+                </button>
+              )}
+            </div>
+            <div className="max-h-72 space-y-0.5 overflow-y-auto">
+              <label className="flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-sm hover:bg-accent">
+                <Checkbox
+                  checked={statusSet.has("none")}
+                  onCheckedChange={() => toggleStatus("none")}
+                />
+                <span className="size-2 rounded-full border border-dashed border-muted-foreground" />
+                <span className="text-muted-foreground">ยังไม่ลงสถานะ</span>
+              </label>
+              <Separator className="my-1" />
               {statuses.map((st) => {
                 const palette = getStatusColor(st.color);
+                const idStr = String(st.id);
                 return (
-                  <SelectItem key={st.id} value={String(st.id)}>
-                    <span className="inline-flex items-center gap-2">
-                      <span className={cn("size-2 rounded-full", palette.dot)} />
-                      <span>{st.name}</span>
-                    </span>
-                  </SelectItem>
+                  <label
+                    key={st.id}
+                    className="flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-sm hover:bg-accent"
+                  >
+                    <Checkbox
+                      checked={statusSet.has(idStr)}
+                      onCheckedChange={() => toggleStatus(idStr)}
+                    />
+                    <span className={cn("size-2.5 rounded-full shrink-0", palette.dot)} />
+                    <span className="flex-1 truncate">{st.name}</span>
+                  </label>
                 );
               })}
-            </SelectContent>
-          </Select>
-        )}
+            </div>
+          </PopoverContent>
+        </Popover>
 
+        {/* Columns selector */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline" className="h-9 gap-2 px-3.5">
-              <Columns3 className="size-4" />
+            <Button variant="outline" className="h-9 gap-2 px-3.5 text-sm font-normal">
+              <Columns3 className="size-4 text-muted-foreground" />
               <span>คอลัมน์</span>
             </Button>
           </DropdownMenuTrigger>
@@ -168,6 +250,18 @@ export function TableToolbar({
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+
+        {hasFilters && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onResetFilters}
+            className="h-9 gap-1.5 px-2.5 text-muted-foreground hover:text-foreground"
+            title="ล้างตัวกรองทั้งหมด"
+          >
+            <RotateCcw className="size-4" />
+          </Button>
+        )}
       </div>
     </div>
   );

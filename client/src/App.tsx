@@ -31,8 +31,8 @@ const DEFAULT_VISIBLE_COLUMNS = [
 const DEFAULT_SETTINGS: AppSettingsPayload = {
   importFilter: { custCodes: [], attenDisps: [] },
   agingThresholds: {
-    holdtimeWarn: 5,
-    holdtimeDanger: 14,
+    holdtimeWarn: 3,
+    holdtimeDanger: 15,
     agingDcWarn: 7,
     agingDcDanger: 14,
   },
@@ -57,7 +57,8 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<QuickTabId>("blank");
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [selectedStatusId, setSelectedStatusId] = useState<string>("");
+  const [selectedStatusIds, setSelectedStatusIds] = useState<string[]>([]);
+  const [selectedComments, setSelectedComments] = useState<string[]>([]);
   const [sortBy, setSortBy] = useState("id");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [page, setPage] = useState(1);
@@ -71,7 +72,7 @@ export default function App() {
     totalPages: 1,
     latestImportDate: null,
     tabCounts: EMPTY_COUNTS,
-    facets: { custCodes: [], attenDisps: [] },
+    facets: { custCodes: [], attenDisps: [], comments: [] },
   });
   const [loadingLots, setLoadingLots] = useState(true);
   const [initialTabResolved, setInitialTabResolved] = useState(false);
@@ -121,7 +122,8 @@ export default function App() {
       const res = await api.getLots({
         tab: activeTab,
         search: debouncedSearch,
-        statusIds: selectedStatusId ? [selectedStatusId] : [],
+        statusIds: selectedStatusIds,
+        comments: selectedComments,
         sortBy,
         sortDir,
         page,
@@ -143,7 +145,8 @@ export default function App() {
   }, [
     activeTab,
     debouncedSearch,
-    selectedStatusId,
+    selectedStatusIds,
+    selectedComments,
     sortBy,
     sortDir,
     page,
@@ -188,6 +191,14 @@ export default function App() {
     }
   };
 
+  const handleResetFilters = () => {
+    setSearchInput("");
+    setDebouncedSearch("");
+    setSelectedStatusIds([]);
+    setSelectedComments([]);
+    setPage(1);
+  };
+
   const selectedIndex = listData.items.findIndex((i) => i.id === selectedLotId);
   const hasPrev = selectedIndex > 0;
   const hasNext = selectedIndex >= 0 && selectedIndex < listData.items.length - 1;
@@ -207,21 +218,36 @@ export default function App() {
             activeTab={activeTab}
             onTabChange={(t) => {
               setActiveTab(t);
-              if (t === "blank") setSelectedStatusId("");
+              if (t === "blank") setSelectedStatusIds([]);
               setPage(1);
             }}
             counts={listData.tabCounts}
             search={searchInput}
             onSearchChange={setSearchInput}
             statuses={statuses}
-            selectedStatusId={selectedStatusId}
-            onSelectedStatusIdChange={(v) => {
-              setSelectedStatusId(v);
+            selectedStatusIds={selectedStatusIds}
+            onSelectedStatusIdsChange={(vals) => {
+              setSelectedStatusIds(vals);
+              // If user picks statuses while on "blank" tab, switch smoothly to "all" so they see matches!
+              if (activeTab === "blank" && vals.length > 0 && !vals.every((v) => v === "none")) {
+                setActiveTab("all");
+              }
+              setPage(1);
+            }}
+            commentFacets={listData.facets.comments}
+            selectedComments={selectedComments}
+            onSelectedCommentsChange={(vals) => {
+              setSelectedComments(vals);
+              // If user filters by Comment while on "blank" tab, switch to "all" so matched lots appear immediately!
+              if (activeTab === "blank" && vals.length > 0) {
+                setActiveTab("all");
+              }
               setPage(1);
             }}
             visibleColumns={settings.visibleColumns}
             onToggleColumn={(c) => void handleToggleColumn(c)}
             onResetColumns={() => void handleResetColumns()}
+            onResetFilters={handleResetFilters}
           />
 
           <div className="flex min-h-0 flex-1 gap-4 overflow-hidden">

@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { Router } from "express";
+import { Router, type Request, type Response } from "express";
 import {
   db,
   getLatestImportDate,
@@ -74,56 +74,108 @@ function getLotAttachments(lotId: number): LotAttachmentRecord[] {
     .all(lotId) as unknown as LotAttachmentRecord[];
 }
 
-lotsRouter.get("/", (req, res) => {
-  try {
-    const tab = String(req.query.tab || "all");
-    const search = String(req.query.search || "").trim();
-    const custCodesParam = String(req.query.custCodes || "").trim();
-    const attenDispsParam = String(req.query.attenDisps || "").trim();
-    const statusIdsParam = String(req.query.statusIds || "").trim();
-    const hasPdf = String(req.query.hasPdf || "all");
-    const dateFieldParam = String(req.query.dateField || "first_seen_date");
-    const dateFrom = String(req.query.dateFrom || "").trim();
-    const dateTo = String(req.query.dateTo || "").trim();
-    const sortByParam = String(req.query.sortBy || "id");
-    const sortDirParam = String(req.query.sortDir || "desc").toLowerCase();
-    const page = Math.max(1, Number.parseInt(String(req.query.page || "1"), 10) || 1);
-    const pageSize = Math.min(
+interface NormalizedListQuery {
+  tab: string;
+  search: string;
+  custCodes: string[];
+  attenDisps: string[];
+  statusIds: string[];
+  comments: string[];
+  hasPdf: string;
+  dateField: string;
+  dateFrom: string;
+  dateTo: string;
+  sortBy: string;
+  sortDir: "asc" | "desc";
+  page: number;
+  pageSize: number;
+}
+
+function toStringArray(input: unknown): string[] {
+  if (Array.isArray(input)) {
+    return input.map((v) => String(v).trim()).filter(Boolean);
+  }
+  if (typeof input === "string" && input.trim()) {
+    return input
+      .split(",")
+      .map((v) => v.trim())
+      .filter(Boolean);
+  }
+  return [];
+}
+
+function parseListParams(source: Record<string, unknown>): NormalizedListQuery {
+  const commentsRaw = source.comments;
+  let comments: string[] = [];
+  if (Array.isArray(commentsRaw)) {
+    comments = commentsRaw.map((v) => String(v).trim()).filter(Boolean);
+  } else if (typeof commentsRaw === "string" && commentsRaw.trim()) {
+    try {
+      const parsed = JSON.parse(commentsRaw);
+      if (Array.isArray(parsed)) {
+        comments = parsed.map((v) => String(v).trim()).filter(Boolean);
+      } else {
+        comments = [commentsRaw.trim()];
+      }
+    } catch {
+      comments = [commentsRaw.trim()];
+    }
+  }
+
+  return {
+    tab: String(source.tab || "all"),
+    search: String(source.search || "").trim(),
+    custCodes: toStringArray(source.custCodes),
+    attenDisps: toStringArray(source.attenDisps),
+    statusIds: toStringArray(source.statusIds),
+    comments,
+    hasPdf: String(source.hasPdf || "all"),
+    dateField: String(source.dateField || "first_seen_date"),
+    dateFrom: String(source.dateFrom || "").trim(),
+    dateTo: String(source.dateTo || "").trim(),
+    sortBy: String(source.sortBy || "id"),
+    sortDir:
+      String(source.sortDir || "desc").toLowerCase() === "asc" ? "asc" : "desc",
+    page: Math.max(1, Number.parseInt(String(source.page || "1"), 10) || 1),
+    pageSize: Math.min(
       500,
-      Math.max(10, Number.parseInt(String(req.query.pageSize || "50"), 10) || 50)
-    );
+      Math.max(10, Number.parseInt(String(source.pageSize || "50"), 10) || 50)
+    ),
+  };
+}
 
+function handleListLots(q: NormalizedListQuery, res: Response): void {
+  try {
     const latestImportDate = getLatestImportDate();
-
     const conditions: string[] = [];
     const params: Array<string | number> = [];
 
     // Quick Tab conditions
-    if (tab === "blank") {
+    if (q.tab === "blank") {
       conditions.push("l.current_status_id IS NULL");
-    } else if (tab === "today") {
+    } else if (q.tab === "today") {
       if (latestImportDate) {
         conditions.push("l.first_seen_date = ?");
         params.push(latestImportDate);
       } else {
         conditions.push("1 = 0");
       }
-    } else if (tab === "active") {
+    } else if (q.tab === "active") {
       conditions.push("l.current_status_id IS NOT NULL AND COALESCE(s.is_closed, 0) = 0");
-    } else if (tab === "missing_latest") {
+    } else if (q.tab === "missing_latest") {
       if (latestImportDate) {
         conditions.push("l.last_seen_date < ? AND COALESCE(s.is_closed, 0) = 0");
         params.push(latestImportDate);
       } else {
         conditions.push("1 = 0");
       }
-    } else if (tab === "closed") {
+    } else if (q.tab === "closed") {
       conditions.push("COALESCE(s.is_closed, 0) = 1");
     }
 
-    // Search
-    if (search) {
-      const like = `%${search}%`;
+    // Free-text Search
+    if (q.search) {
+      const like = `%${q.search}%`;
       conditions.push(
         `(l."Lot" LIKE ? OR l."Cust_Assy_Lot" LIKE ? OR l."Wafer_Lot_No" LIKE ? OR l."Product_No" LIKE ? OR l."Package_Code" LIKE ? OR l."Cust_Code" LIKE ? OR l."Reason" LIKE ? OR l."Reason_Detail" LIKE ? OR l."EIR" LIKE ? OR l."ATTEN_DISP" LIKE ? OR l.latest_comment LIKE ?)`
       );
@@ -131,37 +183,21 @@ lotsRouter.get("/", (req, res) => {
     }
 
     // Cust_Code multi-filter
-    if (custCodesParam) {
-      const values = custCodesParam
-        .split(",")
-        .map((v) => v.trim())
-        .filter(Boolean);
-      if (values.length > 0) {
-        conditions.push(`l."Cust_Code" IN (${values.map(() => "?").join(",")})`);
-        params.push(...values);
-      }
+    if (q.custCodes.length > 0) {
+      conditions.push(`l."Cust_Code" IN (${q.custCodes.map(() => "?").join(",")})`);
+      params.push(...q.custCodes);
     }
 
     // ATTEN_DISP multi-filter
-    if (attenDispsParam) {
-      const values = attenDispsParam
-        .split(",")
-        .map((v) => v.trim())
-        .filter(Boolean);
-      if (values.length > 0) {
-        conditions.push(`l."ATTEN_DISP" IN (${values.map(() => "?").join(",")})`);
-        params.push(...values);
-      }
+    if (q.attenDisps.length > 0) {
+      conditions.push(`l."ATTEN_DISP" IN (${q.attenDisps.map(() => "?").join(",")})`);
+      params.push(...q.attenDisps);
     }
 
     // Status multi-filter (supports "none" for blank)
-    if (statusIdsParam) {
-      const tokens = statusIdsParam
-        .split(",")
-        .map((v) => v.trim())
-        .filter(Boolean);
-      const includeBlank = tokens.includes("none");
-      const numericIds = tokens
+    if (q.statusIds.length > 0) {
+      const includeBlank = q.statusIds.includes("none");
+      const numericIds = q.statusIds
         .filter((v) => v !== "none")
         .map((v) => Number.parseInt(v, 10))
         .filter((n) => Number.isFinite(n));
@@ -179,35 +215,46 @@ lotsRouter.get("/", (req, res) => {
       }
     }
 
+    // Multi-select Comment filter across ALL comments in lot_history:
+    // Uses EXISTS so even if a single Lot has 2+ matching comments in its history,
+    // the Lot appears ONCE showing ONLY its latest Status (by timestamp)!
+    if (q.comments.length > 0) {
+      const placeholders = q.comments.map(() => "?").join(",");
+      conditions.push(
+        `EXISTS (SELECT 1 FROM lot_history h WHERE h.lot_id = l.id AND TRIM(h.comment) IN (${placeholders}))`
+      );
+      params.push(...q.comments);
+    }
+
     // PDF filter
-    if (hasPdf === "yes") {
+    if (q.hasPdf === "yes") {
       conditions.push("EXISTS (SELECT 1 FROM lot_attachments a WHERE a.lot_id = l.id)");
-    } else if (hasPdf === "no") {
+    } else if (q.hasPdf === "no") {
       conditions.push("NOT EXISTS (SELECT 1 FROM lot_attachments a WHERE a.lot_id = l.id)");
     }
 
     // Date range filter
     const validDateFields = new Set(["first_seen_date", "last_seen_date", "Holddate"]);
-    const dateCol = validDateFields.has(dateFieldParam)
-      ? dateFieldParam === "Holddate"
+    const dateCol = validDateFields.has(q.dateField)
+      ? q.dateField === "Holddate"
         ? `substr(l."Holddate", 1, 10)`
-        : `l.${dateFieldParam}`
+        : `l.${q.dateField}`
       : "l.first_seen_date";
 
-    if (dateFrom) {
+    if (q.dateFrom) {
       conditions.push(`${dateCol} >= ?`);
-      params.push(dateFrom);
+      params.push(q.dateFrom);
     }
-    if (dateTo) {
+    if (q.dateTo) {
       conditions.push(`${dateCol} <= ?`);
-      params.push(dateTo);
+      params.push(q.dateTo);
     }
 
     const whereSql = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
 
     // Sorting
-    const sortBy = ALLOWED_SORT_COLUMNS.has(sortByParam) ? sortByParam : "id";
-    const sortDir = sortDirParam === "asc" ? "ASC" : "DESC";
+    const sortBy = ALLOWED_SORT_COLUMNS.has(q.sortBy) ? q.sortBy : "id";
+    const sortDir = q.sortDir === "asc" ? "ASC" : "DESC";
 
     let orderExpr: string;
     if (sortBy === "status_name") {
@@ -230,9 +277,9 @@ lotsRouter.get("/", (req, res) => {
       .get(...params) as { cnt: number };
 
     const total = totalRow?.cnt ?? 0;
-    const totalPages = Math.max(1, Math.ceil(total / pageSize));
-    const safePage = Math.min(page, totalPages);
-    const offset = (safePage - 1) * pageSize;
+    const totalPages = Math.max(1, Math.ceil(total / q.pageSize));
+    const safePage = Math.min(q.page, totalPages);
+    const offset = (safePage - 1) * q.pageSize;
 
     const items = db
       .prepare(
@@ -250,7 +297,7 @@ lotsRouter.get("/", (req, res) => {
          ORDER BY ${orderExpr}
          LIMIT ? OFFSET ?`
       )
-      .all(...params, pageSize, offset) as unknown as LotRecord[];
+      .all(...params, q.pageSize, offset) as unknown as LotRecord[];
 
     // Compute live counts for all Quick Tabs
     const tabCountsRow = db
@@ -288,11 +335,24 @@ lotsRouter.get("/", (req, res) => {
         .all() as Array<{ val: string }>
     ).map((r) => r.val);
 
+    // Distinct non-empty comments across ALL lot_history entries with distinct Lot count
+    const commentFacets = db
+      .prepare(
+        `SELECT TRIM(comment) AS value,
+                COUNT(DISTINCT lot_id) AS lot_count,
+                MAX(created_at) AS latest_at
+         FROM lot_history
+         WHERE TRIM(comment) != ''
+         GROUP BY TRIM(comment)
+         ORDER BY lot_count DESC, latest_at DESC, value ASC`
+      )
+      .all() as Array<{ value: string; lot_count: number }>;
+
     res.json({
       items,
       total,
       page: safePage,
-      pageSize,
+      pageSize: q.pageSize,
       totalPages,
       latestImportDate,
       tabCounts: {
@@ -306,12 +366,24 @@ lotsRouter.get("/", (req, res) => {
       facets: {
         custCodes: custFacets,
         attenDisps: attenFacets,
+        comments: commentFacets.map((c) => ({
+          value: c.value,
+          lotCount: Number(c.lot_count),
+        })),
       },
     });
   } catch (err) {
-    console.error("GET /api/lots error:", err);
+    console.error("List lots error:", err);
     res.status(500).json({ error: "ไม่สามารถโหลดรายการ Lot ได้" });
   }
+}
+
+lotsRouter.get("/", (req: Request, res: Response) => {
+  handleListLots(parseListParams(req.query as Record<string, unknown>), res);
+});
+
+lotsRouter.post("/query", (req: Request, res: Response) => {
+  handleListLots(parseListParams((req.body ?? {}) as Record<string, unknown>), res);
 });
 
 lotsRouter.get("/:id", (req, res) => {

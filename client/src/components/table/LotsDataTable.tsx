@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, type CSSProperties } from "react";
 import {
   flexRender,
   getCoreRowModel,
@@ -26,6 +26,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { StatusBadge } from "@/components/StatusBadge";
+import { HoldTimeBadge } from "@/components/HoldTimeBadge";
 import type { LotRecord } from "@/lib/types";
 import { cn, copyToClipboard } from "@/lib/utils";
 
@@ -82,6 +83,24 @@ const EXTRA_EXCEL_COLUMNS: Array<{
   { id: "last_seen_date", label: "พบในไฟล์ล่าสุด", mono: true },
 ];
 
+/**
+ * Generates a modern monochromatic stepped pink shade from deep berry-pink (left)
+ * to soft blush-pink (right), preserving crisp white text readability across all columns.
+ */
+function getPinkHeaderStyle(colIndex: number, totalCols: number): CSSProperties {
+  const t = totalCols <= 1 ? 0 : colIndex / (totalCols - 1);
+  const hue = 336 + t * 8; // 336 -> 344 (pure modern rose-pink family)
+  const sat = 66 + t * 8; // 66% -> 74%
+  const lightTop = 34 + t * 26; // 34% (deep pink) -> 60% (soft pink)
+  const lightBottom = Math.max(28, lightTop - 4);
+  return {
+    background: `linear-gradient(180deg, hsl(${hue.toFixed(1)} ${sat.toFixed(1)}% ${lightTop.toFixed(1)}%) 0%, hsl(${hue.toFixed(1)} ${sat.toFixed(1)}% ${lightBottom.toFixed(1)}%) 100%)`,
+    boxShadow:
+      colIndex > 0 ? "inset 1px 0 0 rgba(255, 255, 255, 0.16)" : undefined,
+    textShadow: "0 1px 1px rgba(0, 0, 0, 0.16)",
+  };
+}
+
 export function LotsDataTable({
   items,
   loading,
@@ -108,11 +127,11 @@ export function LotsDataTable({
   };
 
   const renderSortIcon = (colId: string) => {
-    if (sortBy !== colId) return <ArrowUpDown className="size-3.5 opacity-35" />;
+    if (sortBy !== colId) return <ArrowUpDown className="size-3.5 text-white/60" />;
     return sortDir === "asc" ? (
-      <ArrowUp className="size-3.5 text-foreground" />
+      <ArrowUp className="size-3.5 text-white" />
     ) : (
-      <ArrowDown className="size-3.5 text-foreground" />
+      <ArrowDown className="size-3.5 text-white" />
     );
   };
 
@@ -120,7 +139,7 @@ export function LotsDataTable({
     <button
       type="button"
       onClick={() => onSortChange(colId)}
-      className="inline-flex items-center gap-1.5 hover:text-foreground cursor-pointer"
+      className="inline-flex items-center gap-1.5 text-white/95 hover:text-white cursor-pointer"
     >
       <span>{label}</span>
       {renderSortIcon(colId)}
@@ -211,6 +230,16 @@ export function LotsDataTable({
 
     for (const col of EXTRA_EXCEL_COLUMNS) {
       if (!visibleSet.has(col.id)) continue;
+
+      if (col.id === "Holdtime") {
+        defs.push({
+          id: "Holdtime",
+          header: () => renderSortableHeader("Holdtime", "Holdtime (วัน)"),
+          cell: ({ row }) => <HoldTimeBadge value={row.original.Holdtime} />,
+        });
+        continue;
+      }
+
       defs.push({
         id: col.id,
         header: () => renderSortableHeader(col.id, col.label),
@@ -236,7 +265,7 @@ export function LotsDataTable({
     if (visibleSet.has("PDF")) {
       defs.push({
         id: "PDF",
-        header: () => <span>PDF</span>,
+        header: () => <span className="text-white/95">PDF</span>,
         cell: ({ row }) => {
           const lot = row.original;
           if (!lot.primary_attachment_id) {
@@ -298,21 +327,28 @@ export function LotsDataTable({
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-card/30">
       <div className="relative min-h-0 flex-1 overflow-auto">
         <Table>
-          <TableHeader className="sticky top-0 z-10 bg-background">
-            {table.getHeaderGroups().map((headerGroup) => (
-              <TableRow key={headerGroup.id} className="hover:bg-transparent">
-                {headerGroup.headers.map((header) => (
-                  <TableHead key={header.id} className="bg-muted/60 backdrop-blur-xs">
-                    {header.isPlaceholder
-                      ? null
-                      : flexRender(
-                          header.column.columnDef.header,
-                          header.getContext()
-                        )}
-                  </TableHead>
-                ))}
-              </TableRow>
-            ))}
+          <TableHeader className="sticky top-0 z-10">
+            {table.getHeaderGroups().map((headerGroup) => {
+              const totalCols = headerGroup.headers.length;
+              return (
+                <TableRow key={headerGroup.id} className="hover:bg-transparent">
+                  {headerGroup.headers.map((header, idx) => (
+                    <TableHead
+                      key={header.id}
+                      style={getPinkHeaderStyle(idx, totalCols)}
+                      className="h-12 border-b-0 text-xs font-semibold tracking-wide text-white"
+                    >
+                      {header.isPlaceholder
+                        ? null
+                        : flexRender(
+                            header.column.columnDef.header,
+                            header.getContext()
+                          )}
+                    </TableHead>
+                  ))}
+                </TableRow>
+              );
+            })}
           </TableHeader>
           <TableBody>
             {loading && items.length === 0 ? (
@@ -331,7 +367,7 @@ export function LotsDataTable({
                   colSpan={columns.length}
                   className="h-48 text-center text-sm text-muted-foreground"
                 >
-                  ไม่พบรายการในหน้านี้
+                  ไม่พบรายการที่ตรงกับเงื่อนไข
                 </TableCell>
               </TableRow>
             ) : (
