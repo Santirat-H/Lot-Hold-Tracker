@@ -4,7 +4,6 @@ import { cn } from "@/lib/utils";
 interface StatusBadgeProps {
   name: string | null | undefined;
   color: string | null | undefined;
-  isClosed?: boolean;
   className?: string;
 }
 
@@ -13,7 +12,7 @@ export function StatusBadge({ name, color, className }: StatusBadgeProps) {
     return (
       <span
         className={cn(
-          "inline-flex items-center gap-1.5 rounded-md border border-dashed border-muted-foreground/40 bg-muted/40 px-2 py-0.5 text-[11px] font-medium text-muted-foreground whitespace-nowrap",
+          "inline-flex items-center gap-2 rounded-full border border-dashed border-muted-foreground/35 bg-muted/30 px-2.5 py-1 text-xs font-medium text-muted-foreground whitespace-nowrap",
           className
         )}
       >
@@ -27,7 +26,7 @@ export function StatusBadge({ name, color, className }: StatusBadgeProps) {
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap",
+        "inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-medium whitespace-nowrap",
         palette.badge,
         className
       )}

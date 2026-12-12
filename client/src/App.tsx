@@ -2,8 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Toaster, toast } from "sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Header } from "@/components/layout/Header";
-import { QuickTabs } from "@/components/table/QuickTabs";
-import { FilterBar } from "@/components/table/FilterBar";
+import { TableToolbar } from "@/components/table/TableToolbar";
 import { LotsDataTable } from "@/components/table/LotsDataTable";
 import { LotDetailPanel } from "@/components/detail/LotDetailPanel";
 import { PdfPreviewDialog } from "@/components/detail/PdfPreviewDialog";
@@ -21,20 +20,12 @@ import type {
 
 const DEFAULT_VISIBLE_COLUMNS = [
   "Lot",
-  "Status",
   "Cust_Assy_Lot",
+  "Status",
   "Comment",
-  "PDF",
-  "Cust_Code",
-  "Package_Code",
-  "Product_No",
-  "Operation_Code",
-  "Qtyin",
-  "Holddate",
   "Holdtime",
-  "Aging_DC",
   "Reason",
-  "ATTEN_DISP",
+  "PDF",
 ];
 
 const DEFAULT_SETTINGS: AppSettingsPayload = {
@@ -60,34 +51,23 @@ const EMPTY_COUNTS: Record<QuickTabId, number> = {
 export default function App() {
   const { theme, toggleTheme } = useTheme();
 
-  // Reference data
   const [statuses, setStatuses] = useState<StatusRecord[]>([]);
   const [settings, setSettings] = useState<AppSettingsPayload>(DEFAULT_SETTINGS);
 
-  // Query state
   const [activeTab, setActiveTab] = useState<QuickTabId>("blank");
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [selectedStatusIds, setSelectedStatusIds] = useState<string[]>([]);
-  const [selectedCustCodes, setSelectedCustCodes] = useState<string[]>([]);
-  const [selectedAttenDisps, setSelectedAttenDisps] = useState<string[]>([]);
-  const [hasPdf, setHasPdf] = useState<"all" | "yes" | "no">("all");
-  const [dateField, setDateField] = useState<
-    "first_seen_date" | "last_seen_date" | "Holddate"
-  >("first_seen_date");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
+  const [selectedStatusId, setSelectedStatusId] = useState<string>("");
   const [sortBy, setSortBy] = useState("id");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(50);
+  const pageSize = 50;
 
-  // List state
   const [listData, setListData] = useState<LotsListResponse>({
     items: [],
     total: 0,
     page: 1,
-    pageSize: 50,
+    pageSize,
     totalPages: 1,
     latestImportDate: null,
     tabCounts: EMPTY_COUNTS,
@@ -96,7 +76,6 @@ export default function App() {
   const [loadingLots, setLoadingLots] = useState(true);
   const [initialTabResolved, setInitialTabResolved] = useState(false);
 
-  // Selection & modals
   const [selectedLotId, setSelectedLotId] = useState<number | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -105,7 +84,6 @@ export default function App() {
     title: string;
   } | null>(null);
 
-  // Debounce search
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearch(searchInput.trim());
@@ -143,13 +121,7 @@ export default function App() {
       const res = await api.getLots({
         tab: activeTab,
         search: debouncedSearch,
-        custCodes: selectedCustCodes,
-        attenDisps: selectedAttenDisps,
-        statusIds: selectedStatusIds,
-        hasPdf,
-        dateField,
-        dateFrom,
-        dateTo,
+        statusIds: selectedStatusId ? [selectedStatusId] : [],
         sortBy,
         sortDir,
         page,
@@ -157,7 +129,6 @@ export default function App() {
       });
       setListData(res);
 
-      // On first load, if "blank" tab is empty but there are lots in DB, jump cleanly to "active" or "all"
       if (!initialTabResolved) {
         setInitialTabResolved(true);
         if (activeTab === "blank" && res.tabCounts.blank === 0 && res.tabCounts.all > 0) {
@@ -172,13 +143,7 @@ export default function App() {
   }, [
     activeTab,
     debouncedSearch,
-    selectedCustCodes,
-    selectedAttenDisps,
-    selectedStatusIds,
-    hasPdf,
-    dateField,
-    dateFrom,
-    dateTo,
+    selectedStatusId,
     sortBy,
     sortDir,
     page,
@@ -223,151 +188,84 @@ export default function App() {
     }
   };
 
-  const hasActiveFilters =
-    selectedStatusIds.length > 0 ||
-    selectedCustCodes.length > 0 ||
-    selectedAttenDisps.length > 0 ||
-    hasPdf !== "all" ||
-    Boolean(dateFrom) ||
-    Boolean(dateTo) ||
-    Boolean(searchInput.trim());
-
-  const handleResetAllFilters = () => {
-    setSearchInput("");
-    setDebouncedSearch("");
-    setSelectedStatusIds([]);
-    setSelectedCustCodes([]);
-    setSelectedAttenDisps([]);
-    setHasPdf("all");
-    setDateFrom("");
-    setDateTo("");
-    setPage(1);
-  };
-
-  // Prev/Next row selection within current page
   const selectedIndex = listData.items.findIndex((i) => i.id === selectedLotId);
   const hasPrev = selectedIndex > 0;
   const hasNext = selectedIndex >= 0 && selectedIndex < listData.items.length - 1;
-
-  const handlePrevLot = () => {
-    if (hasPrev) setSelectedLotId(listData.items[selectedIndex - 1].id);
-  };
-  const handleNextLot = () => {
-    if (hasNext) setSelectedLotId(listData.items[selectedIndex + 1].id);
-  };
 
   return (
     <TooltipProvider>
       <div className="flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground">
         <Header
-          search={searchInput}
-          onSearchChange={setSearchInput}
-          latestImportDate={listData.latestImportDate}
           theme={theme}
           onToggleTheme={toggleTheme}
           onOpenImport={() => setImportOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
         />
 
-        <QuickTabs
-          activeTab={activeTab}
-          onTabChange={(t) => {
-            setActiveTab(t);
-            setPage(1);
-          }}
-          counts={listData.tabCounts}
-        />
+        <main className="mx-auto flex min-h-0 w-full max-w-[1600px] flex-1 flex-col gap-4 overflow-hidden px-6 py-5">
+          <TableToolbar
+            activeTab={activeTab}
+            onTabChange={(t) => {
+              setActiveTab(t);
+              if (t === "blank") setSelectedStatusId("");
+              setPage(1);
+            }}
+            counts={listData.tabCounts}
+            search={searchInput}
+            onSearchChange={setSearchInput}
+            statuses={statuses}
+            selectedStatusId={selectedStatusId}
+            onSelectedStatusIdChange={(v) => {
+              setSelectedStatusId(v);
+              setPage(1);
+            }}
+            visibleColumns={settings.visibleColumns}
+            onToggleColumn={(c) => void handleToggleColumn(c)}
+            onResetColumns={() => void handleResetColumns()}
+          />
 
-        <FilterBar
-          statuses={statuses}
-          custCodeFacets={listData.facets.custCodes}
-          attenDispFacets={listData.facets.attenDisps}
-          selectedStatusIds={selectedStatusIds}
-          onSelectedStatusIdsChange={(v) => {
-            setSelectedStatusIds(v);
-            setPage(1);
-          }}
-          selectedCustCodes={selectedCustCodes}
-          onSelectedCustCodesChange={(v) => {
-            setSelectedCustCodes(v);
-            setPage(1);
-          }}
-          selectedAttenDisps={selectedAttenDisps}
-          onSelectedAttenDispsChange={(v) => {
-            setSelectedAttenDisps(v);
-            setPage(1);
-          }}
-          hasPdf={hasPdf}
-          onHasPdfChange={(v) => {
-            setHasPdf(v);
-            setPage(1);
-          }}
-          dateField={dateField}
-          onDateFieldChange={(v) => {
-            setDateField(v);
-            setPage(1);
-          }}
-          dateFrom={dateFrom}
-          dateTo={dateTo}
-          onDateRangeChange={(from, to) => {
-            setDateFrom(from);
-            setDateTo(to);
-            setPage(1);
-          }}
-          visibleColumns={settings.visibleColumns}
-          onToggleColumn={(c) => void handleToggleColumn(c)}
-          onResetColumns={() => void handleResetColumns()}
-          onResetAllFilters={handleResetAllFilters}
-          hasActiveFilters={hasActiveFilters}
-          totalMatching={listData.total}
-        />
+          <div className="flex min-h-0 flex-1 gap-4 overflow-hidden">
+            <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+              <LotsDataTable
+                items={listData.items}
+                loading={loadingLots}
+                total={listData.total}
+                allTotal={listData.tabCounts.all}
+                page={listData.page}
+                pageSize={listData.pageSize}
+                totalPages={listData.totalPages}
+                selectedLotId={selectedLotId}
+                visibleColumns={settings.visibleColumns}
+                sortBy={sortBy}
+                sortDir={sortDir}
+                onSortChange={handleSortChange}
+                onPageChange={setPage}
+                onSelectLot={(lot: LotRecord) => setSelectedLotId(lot.id)}
+                onPreviewPdf={(id, title) => setPdfPreview({ id, title })}
+                onOpenImport={() => setImportOpen(true)}
+              />
+            </div>
 
-        {/* Main Workspace: Left DataTable + Right Split Detail Panel */}
-        <main className="flex min-h-0 flex-1 overflow-hidden">
-          <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-            <LotsDataTable
-              items={listData.items}
-              loading={loadingLots}
-              total={listData.total}
-              allTotal={listData.tabCounts.all}
-              page={listData.page}
-              pageSize={listData.pageSize}
-              totalPages={listData.totalPages}
-              latestImportDate={listData.latestImportDate}
-              selectedLotId={selectedLotId}
-              visibleColumns={settings.visibleColumns}
-              agingThresholds={settings.agingThresholds}
-              sortBy={sortBy}
-              sortDir={sortDir}
-              onSortChange={handleSortChange}
-              onPageChange={setPage}
-              onPageSizeChange={(size) => {
-                setPageSize(size);
-                setPage(1);
-              }}
-              onSelectLot={(lot: LotRecord) => setSelectedLotId(lot.id)}
-              onPreviewPdf={(id, title) => setPdfPreview({ id, title })}
-              onOpenImport={() => setImportOpen(true)}
-            />
+            {selectedLotId !== null && (
+              <LotDetailPanel
+                lotId={selectedLotId}
+                statuses={statuses}
+                hasPrev={hasPrev}
+                hasNext={hasNext}
+                onPrev={() =>
+                  hasPrev && setSelectedLotId(listData.items[selectedIndex - 1].id)
+                }
+                onNext={() =>
+                  hasNext && setSelectedLotId(listData.items[selectedIndex + 1].id)
+                }
+                onClose={() => setSelectedLotId(null)}
+                onDataChanged={() => void fetchLots()}
+                onPreviewPdf={(id, title) => setPdfPreview({ id, title })}
+              />
+            )}
           </div>
-
-          {selectedLotId !== null && (
-            <LotDetailPanel
-              lotId={selectedLotId}
-              statuses={statuses}
-              latestImportDate={listData.latestImportDate}
-              hasPrev={hasPrev}
-              hasNext={hasNext}
-              onPrev={handlePrevLot}
-              onNext={handleNextLot}
-              onClose={() => setSelectedLotId(null)}
-              onDataChanged={() => void fetchLots()}
-              onPreviewPdf={(id, title) => setPdfPreview({ id, title })}
-            />
-          )}
         </main>
 
-        {/* Modals */}
         <ImportExcelDialog
           open={importOpen}
           onOpenChange={setImportOpen}

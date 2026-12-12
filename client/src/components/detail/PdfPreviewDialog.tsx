@@ -26,23 +26,23 @@ export function PdfPreviewDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="flex h-[88vh] w-[92vw] max-w-5xl sm:max-w-5xl flex-col gap-3 p-4">
-        <DialogHeader className="flex flex-row items-center justify-between gap-2 pr-8">
-          <DialogTitle className="flex items-center gap-2 text-sm font-semibold truncate">
+      <DialogContent className="flex h-[88vh] w-[92vw] max-w-5xl sm:max-w-5xl flex-col gap-4 p-5">
+        <DialogHeader className="flex flex-row items-center justify-between gap-3 pr-8">
+          <DialogTitle className="flex items-center gap-2 text-base font-semibold truncate">
             <FileText className="size-4 text-rose-500 shrink-0" />
             <span className="truncate">{title || "PDF Preview"}</span>
           </DialogTitle>
           {attachmentId && (
-            <div className="flex items-center gap-1.5 shrink-0">
-              <Button variant="outline" size="xs" asChild>
+            <div className="flex items-center gap-2 shrink-0">
+              <Button variant="outline" size="sm" className="h-9 gap-1.5" asChild>
                 <a href={inlineUrl} target="_blank" rel="noreferrer">
-                  <ExternalLink className="size-3.5" />
+                  <ExternalLink className="size-4" />
                   <span>แท็บใหม่</span>
                 </a>
               </Button>
-              <Button variant="outline" size="xs" asChild>
+              <Button variant="outline" size="sm" className="h-9 gap-1.5" asChild>
                 <a href={downloadUrl}>
-                  <Download className="size-3.5" />
+                  <Download className="size-4" />
                   <span>ดาวน์โหลด</span>
                 </a>
               </Button>
@@ -50,7 +50,7 @@ export function PdfPreviewDialog({
           )}
         </DialogHeader>
 
-        <div className="min-h-0 flex-1 overflow-hidden rounded-md border bg-muted/40">
+        <div className="min-h-0 flex-1 overflow-hidden rounded-lg border bg-muted/30">
           {attachmentId ? (
             <iframe
               src={inlineUrl}

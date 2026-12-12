@@ -22,20 +22,12 @@ db.exec("PRAGMA foreign_keys = ON;");
 
 export const DEFAULT_VISIBLE_COLUMNS = [
   "Lot",
-  "Status",
   "Cust_Assy_Lot",
+  "Status",
   "Comment",
-  "PDF",
-  "Cust_Code",
-  "Package_Code",
-  "Product_No",
-  "Operation_Code",
-  "Qtyin",
-  "Holddate",
   "Holdtime",
-  "Aging_DC",
   "Reason",
-  "ATTEN_DISP",
+  "PDF",
 ];
 
 const DEFAULT_STATUSES = [
@@ -164,7 +156,7 @@ export function initDatabase(): void {
   );
   insertSetting.run("importFilter", JSON.stringify(DEFAULT_SETTINGS.importFilter));
   insertSetting.run("agingThresholds", JSON.stringify(DEFAULT_SETTINGS.agingThresholds));
-  insertSetting.run("visibleColumns", JSON.stringify(DEFAULT_SETTINGS.visibleColumns));
+  insertSetting.run("visibleColumnsV2", JSON.stringify(DEFAULT_SETTINGS.visibleColumns));
 }
 
 export function getSettings(): AppSettingsPayload {
@@ -187,7 +179,7 @@ export function getSettings(): AppSettingsPayload {
   return {
     importFilter: parseOr("importFilter", DEFAULT_SETTINGS.importFilter),
     agingThresholds: parseOr("agingThresholds", DEFAULT_SETTINGS.agingThresholds),
-    visibleColumns: parseOr("visibleColumns", DEFAULT_SETTINGS.visibleColumns),
+    visibleColumns: parseOr("visibleColumnsV2", DEFAULT_SETTINGS.visibleColumns),
   };
 }
 
@@ -202,7 +194,7 @@ export function saveSettings(partial: Partial<AppSettingsPayload>): AppSettingsP
     upsert.run("agingThresholds", JSON.stringify(partial.agingThresholds));
   }
   if (partial.visibleColumns !== undefined) {
-    upsert.run("visibleColumns", JSON.stringify(partial.visibleColumns));
+    upsert.run("visibleColumnsV2", JSON.stringify(partial.visibleColumns));
   }
   return getSettings();
 }

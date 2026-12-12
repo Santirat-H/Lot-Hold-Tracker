@@ -3,7 +3,6 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
-  History,
   Plus,
   RotateCcw,
   Settings,
@@ -61,24 +60,17 @@ export function SettingsDialog({
   onStatusesUpdated,
   onLotsChanged,
 }: SettingsDialogProps) {
-  // Filter & threshold state
   const [custCodes, setCustCodes] = useState<string[]>([]);
   const [attenDisps, setAttenDisps] = useState<string[]>([]);
   const [newCust, setNewCust] = useState("");
   const [newAtten, setNewAtten] = useState("");
-  const [holdWarn, setHoldWarn] = useState(24);
-  const [holdDanger, setHoldDanger] = useState(72);
-  const [agingWarn, setAgingWarn] = useState(7);
-  const [agingDanger, setAgingDanger] = useState(14);
   const [savingFilter, setSavingFilter] = useState(false);
 
-  // Status editing state
   const [statusDrafts, setStatusDrafts] = useState<Record<number, string>>({});
   const [newStatusName, setNewStatusName] = useState("");
   const [newStatusColor, setNewStatusColor] = useState("blue");
   const [newStatusClosed, setNewStatusClosed] = useState(false);
 
-  // Import batches state
   const [batches, setBatches] = useState<ImportBatchRecord[]>([]);
   const [loadingBatches, setLoadingBatches] = useState(false);
 
@@ -86,10 +78,6 @@ export function SettingsDialog({
     if (!open) return;
     setCustCodes(settings.importFilter.custCodes);
     setAttenDisps(settings.importFilter.attenDisps);
-    setHoldWarn(settings.agingThresholds.holdtimeWarn);
-    setHoldDanger(settings.agingThresholds.holdtimeDanger);
-    setAgingWarn(settings.agingThresholds.agingDcWarn);
-    setAgingDanger(settings.agingThresholds.agingDcDanger);
 
     const drafts: Record<number, string> = {};
     for (const s of statuses) drafts[s.id] = s.name;
@@ -122,20 +110,14 @@ export function SettingsDialog({
     clearInput();
   };
 
-  const handleSaveGeneralSettings = async () => {
+  const handleSaveFilterSettings = async () => {
     setSavingFilter(true);
     try {
       const updated = await api.saveSettings({
         importFilter: { custCodes, attenDisps },
-        agingThresholds: {
-          holdtimeWarn: Number(holdWarn) || 24,
-          holdtimeDanger: Number(holdDanger) || 72,
-          agingDcWarn: Number(agingWarn) || 7,
-          agingDcDanger: Number(agingDanger) || 14,
-        },
       });
       onSettingsUpdated(updated);
-      toast.success("บันทึกการตั้งค่าแล้ว");
+      toast.success("บันทึกเงื่อนไขการกรองแล้ว");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "บันทึกไม่สำเร็จ");
     } finally {
@@ -202,10 +184,7 @@ export function SettingsDialog({
   };
 
   const handleDeleteStatus = async (st: StatusRecord) => {
-    const msg = st.usage_count
-      ? `สถานะ "${st.name}" กำลังใช้งานอยู่กับ ${st.usage_count} Lot — หากลบ Lot เหล่านั้นจะกลับเป็น "ยังไม่ลงสถานะ" (แต่ชื่อใน History เก่าจะยังอยู่) ยืนยันลบ?`
-      : `ต้องการลบสถานะ "${st.name}" ใช่ไหม?`;
-    if (!window.confirm(msg)) return;
+    if (!window.confirm(`ต้องการลบสถานะ "${st.name}" ใช่ไหม?`)) return;
     try {
       await api.deleteStatus(st.id);
       toast.success(`ลบสถานะ "${st.name}" แล้ว`);
@@ -219,20 +198,14 @@ export function SettingsDialog({
   const handleUndoBatch = async (batch: ImportBatchRecord) => {
     if (
       !window.confirm(
-        `ต้องการยกเลิกการนำเข้า "${batch.filename}" (${batch.import_date})?\nระบบจะลบเฉพาะ Lot ที่เพิ่งเพิ่มใหม่ในรอบนี้และยังไม่มี History/PDF`
+        `ต้องการยกเลิกการนำเข้า "${batch.filename}"?\nระบบจะลบเฉพาะ Lot ใหม่ที่ยังไม่มี History/PDF`
       )
     ) {
       return;
     }
     try {
       const res = await api.undoImportBatch(batch.id, false);
-      toast.success(
-        `ย้อนกลับแล้ว: ลบ Lot ใหม่ ${res.deletedNewLots} รายการ${
-          res.preservedWithActivity > 0
-            ? ` (คงไว้ ${res.preservedWithActivity} รายการที่มี History/PDF แล้ว)`
-            : ""
-        }`
-      );
+      toast.success(`ย้อนกลับแล้ว: ลบ Lot ใหม่ ${res.deletedNewLots} รายการ`);
       await loadBatches();
       onLotsChanged();
     } catch (err) {
@@ -242,41 +215,36 @@ export function SettingsDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[88vh] w-[94vw] max-w-3xl sm:max-w-3xl flex-col gap-4 p-5">
+      <DialogContent className="flex max-h-[88vh] w-[94vw] max-w-2xl sm:max-w-2xl flex-col gap-5 p-6">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-base">
-            <Settings className="size-4" />
-            <span>ตั้งค่าระบบ</span>
+          <DialogTitle className="flex items-center gap-2 text-lg">
+            <Settings className="size-5" />
+            <span>ตั้งค่า</span>
           </DialogTitle>
-          <DialogDescription className="text-xs">
-            ปรับแต่งชื่อและสีของ Status, เงื่อนไขกรอง Excel อัตโนมัติ และดูประวัติการนำเข้า
+          <DialogDescription className="text-sm">
+            จัดการชื่อและสีของ Status รวมถึงเงื่อนไขกรองไฟล์ Excel เริ่มต้น
           </DialogDescription>
         </DialogHeader>
 
-        <Tabs defaultValue="statuses" className="min-h-0 flex-1 flex flex-col">
-          <TabsList className="w-full justify-start">
-            <TabsTrigger value="statuses">
-              จัดการ Status ({statuses.length})
+        <Tabs defaultValue="statuses" className="flex min-h-0 flex-1 flex-col">
+          <TabsList className="grid w-full grid-cols-3 h-10">
+            <TabsTrigger value="statuses" className="text-sm">
+              สถานะ ({statuses.length})
             </TabsTrigger>
-            <TabsTrigger value="filter">กรอง Excel & สีเตือน</TabsTrigger>
-            <TabsTrigger value="batches" className="gap-1">
-              <History className="size-3" />
-              ประวัตินำเข้า (Undo)
+            <TabsTrigger value="filter" className="text-sm">
+              กรอง Excel
+            </TabsTrigger>
+            <TabsTrigger value="batches" className="text-sm">
+              ประวัตินำเข้า
             </TabsTrigger>
           </TabsList>
 
           {/* TAB 1: Status Manager */}
           <TabsContent
             value="statuses"
-            className="mt-3 min-h-0 flex-1 space-y-3 overflow-y-auto pr-1"
+            className="mt-4 min-h-0 flex-1 space-y-3 overflow-y-auto pr-1"
           >
-            <p className="text-xs text-muted-foreground">
-              แก้ชื่อสถานะให้ตรงกับคำที่ใช้งานจริง เลือกสีป้าย และเปิดสวิตช์{" "}
-              <strong className="text-foreground">ปิดเคส</strong>{" "}
-              สำหรับสถานะที่ถือว่าจบงานแล้ว (เช่น Released / Scrap)
-            </p>
-
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               {statuses.map((st, idx) => {
                 const palette = getStatusColor(st.color);
                 const draft = statusDrafts[st.id] ?? st.name;
@@ -285,43 +253,39 @@ export function SettingsDialog({
                 return (
                   <div
                     key={st.id}
-                    className="flex flex-wrap items-center gap-2 rounded-md border bg-card/50 px-2.5 py-2"
+                    className="flex flex-wrap items-center gap-2.5 rounded-lg border bg-card/50 px-3 py-2.5"
                   >
-                    {/* Reorder */}
-                    <div className="flex flex-col gap-0.5">
+                    <div className="flex flex-col">
                       <button
                         type="button"
                         disabled={idx === 0}
                         onClick={() => void handleMoveStatus(idx, -1)}
                         className="rounded p-0.5 text-muted-foreground hover:bg-accent disabled:opacity-25 cursor-pointer"
-                        title="เลื่อนขึ้น"
                       >
-                        <ArrowUp className="size-3" />
+                        <ArrowUp className="size-3.5" />
                       </button>
                       <button
                         type="button"
                         disabled={idx === statuses.length - 1}
                         onClick={() => void handleMoveStatus(idx, 1)}
                         className="rounded p-0.5 text-muted-foreground hover:bg-accent disabled:opacity-25 cursor-pointer"
-                        title="เลื่อนลง"
                       >
-                        <ArrowDown className="size-3" />
+                        <ArrowDown className="size-3.5" />
                       </button>
                     </div>
 
-                    {/* Color picker */}
                     <Popover>
                       <PopoverTrigger asChild>
                         <button
                           type="button"
-                          className="flex size-7 items-center justify-center rounded-md border hover:bg-accent cursor-pointer"
+                          className="flex size-9 items-center justify-center rounded-md border hover:bg-accent cursor-pointer"
                           title="เปลี่ยนสี"
                         >
-                          <span className={cn("size-3 rounded-full", palette.dot)} />
+                          <span className={cn("size-3.5 rounded-full", palette.dot)} />
                         </button>
                       </PopoverTrigger>
-                      <PopoverContent className="w-44 p-2">
-                        <div className="grid grid-cols-5 gap-1.5">
+                      <PopoverContent className="w-48 p-2.5">
+                        <div className="grid grid-cols-5 gap-2">
                           {STATUS_COLORS.map((c) => (
                             <button
                               key={c.id}
@@ -330,20 +294,18 @@ export function SettingsDialog({
                                 void handleUpdateStatusProp(st.id, { color: c.id })
                               }
                               className={cn(
-                                "flex size-7 items-center justify-center rounded-md border hover:bg-accent cursor-pointer",
+                                "flex size-8 items-center justify-center rounded-md border hover:bg-accent cursor-pointer",
                                 st.color === c.id && "ring-2 ring-ring"
                               )}
-                              title={c.label}
                             >
-                              <span className={cn("size-3.5 rounded-full", c.dot)} />
+                              <span className={cn("size-4 rounded-full", c.dot)} />
                             </button>
                           ))}
                         </div>
                       </PopoverContent>
                     </Popover>
 
-                    {/* Name input */}
-                    <div className="flex flex-1 min-w-[150px] items-center gap-1">
+                    <div className="flex flex-1 min-w-[160px] items-center gap-1.5">
                       <Input
                         value={draft}
                         onChange={(e) =>
@@ -356,22 +318,20 @@ export function SettingsDialog({
                           if (e.key === "Enter") void handleRenameStatus(st);
                         }}
                         onBlur={() => void handleRenameStatus(st)}
-                        className="h-7 text-xs"
+                        className="h-9 text-sm"
                       />
                       {isDirty && (
                         <Button
-                          size="icon-sm"
-                          variant="default"
+                          size="icon"
+                          className="size-9"
                           onClick={() => void handleRenameStatus(st)}
-                          title="บันทึกชื่อใหม่"
                         >
-                          <Check className="size-3.5" />
+                          <Check className="size-4" />
                         </Button>
                       )}
                     </div>
 
-                    {/* Closed toggle */}
-                    <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground cursor-pointer">
+                    <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
                       <Switch
                         checked={Boolean(st.is_closed)}
                         onCheckedChange={(checked) =>
@@ -381,21 +341,13 @@ export function SettingsDialog({
                       <span>ปิดเคส</span>
                     </label>
 
-                    <Badge
-                      variant="secondary"
-                      className="text-[10px] font-normal tabular-nums"
-                    >
-                      {st.usage_count ?? 0} Lot
-                    </Badge>
-
                     <Button
                       variant="ghost"
-                      size="icon-sm"
-                      className="text-muted-foreground hover:text-destructive"
+                      size="icon"
+                      className="size-9 text-muted-foreground hover:text-destructive"
                       onClick={() => void handleDeleteStatus(st)}
-                      title="ลบสถานะ"
                     >
-                      <Trash2 className="size-3.5" />
+                      <Trash2 className="size-4" />
                     </Button>
                   </div>
                 );
@@ -403,35 +355,34 @@ export function SettingsDialog({
             </div>
 
             {/* Add new status */}
-            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed p-2.5">
+            <div className="flex flex-wrap items-center gap-2.5 rounded-lg border border-dashed p-3">
               <Popover>
                 <PopoverTrigger asChild>
                   <button
                     type="button"
-                    className="flex size-8 items-center justify-center rounded-md border hover:bg-accent cursor-pointer"
-                    title="เลือกสีสถานะใหม่"
+                    className="flex size-9 items-center justify-center rounded-md border hover:bg-accent cursor-pointer"
                   >
                     <span
                       className={cn(
-                        "size-3 rounded-full",
+                        "size-3.5 rounded-full",
                         getStatusColor(newStatusColor).dot
                       )}
                     />
                   </button>
                 </PopoverTrigger>
-                <PopoverContent className="w-44 p-2">
-                  <div className="grid grid-cols-5 gap-1.5">
+                <PopoverContent className="w-48 p-2.5">
+                  <div className="grid grid-cols-5 gap-2">
                     {STATUS_COLORS.map((c) => (
                       <button
                         key={c.id}
                         type="button"
                         onClick={() => setNewStatusColor(c.id)}
                         className={cn(
-                          "flex size-7 items-center justify-center rounded-md border hover:bg-accent cursor-pointer",
+                          "flex size-8 items-center justify-center rounded-md border hover:bg-accent cursor-pointer",
                           newStatusColor === c.id && "ring-2 ring-ring"
                         )}
                       >
-                        <span className={cn("size-3.5 rounded-full", c.dot)} />
+                        <span className={cn("size-4 rounded-full", c.dot)} />
                       </button>
                     ))}
                   </div>
@@ -445,10 +396,10 @@ export function SettingsDialog({
                   if (e.key === "Enter") void handleAddStatus();
                 }}
                 placeholder="เพิ่มชื่อสถานะใหม่..."
-                className="h-8 flex-1 min-w-[160px] text-xs"
+                className="h-9 flex-1 min-w-[160px] text-sm"
               />
 
-              <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer">
+              <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
                 <Switch
                   checked={newStatusClosed}
                   onCheckedChange={setNewStatusClosed}
@@ -457,30 +408,23 @@ export function SettingsDialog({
               </label>
 
               <Button
-                size="sm"
-                className="h-8 gap-1 text-xs"
+                className="h-9 gap-1.5"
                 disabled={!newStatusName.trim()}
                 onClick={() => void handleAddStatus()}
               >
-                <Plus className="size-3.5" />
+                <Plus className="size-4" />
                 เพิ่ม
               </Button>
             </div>
           </TabsContent>
 
-          {/* TAB 2: Default Import Filter & Aging Thresholds */}
+          {/* TAB 2: Default Import Filter */}
           <TabsContent
             value="filter"
-            className="mt-3 min-h-0 flex-1 space-y-4 overflow-y-auto pr-1"
+            className="mt-4 min-h-0 flex-1 space-y-4 overflow-y-auto pr-1"
           >
-            {/* Default Cust_Code */}
-            <div className="space-y-2 rounded-lg border p-3">
-              <Label className="text-xs font-semibold">
-                เงื่อนไขกรองเริ่มต้น: Cust_Code
-              </Label>
-              <p className="text-[11px] text-muted-foreground">
-                หากปล่อยว่างไว้จะไม่จำกัด Cust_Code ตอนอัปโหลด Excel
-              </p>
+            <div className="space-y-3 rounded-lg border p-4">
+              <Label className="text-sm font-medium">กรองเริ่มต้น: Cust_Code</Label>
               <div className="flex gap-2">
                 <Input
                   value={newCust}
@@ -492,12 +436,11 @@ export function SettingsDialog({
                     }
                   }}
                   placeholder="พิมพ์ Cust_Code แล้วกด Enter..."
-                  className="h-8 text-xs font-mono"
+                  className="h-9 text-sm font-mono"
                 />
                 <Button
-                  size="sm"
                   variant="secondary"
-                  className="h-8 text-xs"
+                  className="h-9"
                   onClick={() =>
                     addTag(newCust, custCodes, setCustCodes, () => setNewCust(""))
                   }
@@ -505,9 +448,9 @@ export function SettingsDialog({
                   เพิ่ม
                 </Button>
               </div>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-2">
                 {custCodes.map((val) => (
-                  <Badge key={val} variant="secondary" className="gap-1 font-mono text-xs">
+                  <Badge key={val} variant="secondary" className="gap-1.5 px-2.5 py-1 font-mono text-xs">
                     {val}
                     <button
                       type="button"
@@ -516,7 +459,7 @@ export function SettingsDialog({
                       }
                       className="hover:text-destructive cursor-pointer"
                     >
-                      <X className="size-3" />
+                      <X className="size-3.5" />
                     </button>
                   </Badge>
                 ))}
@@ -528,7 +471,7 @@ export function SettingsDialog({
                       key={f}
                       type="button"
                       onClick={() => setCustCodes([...custCodes, f])}
-                      className="inline-flex items-center gap-1 rounded-md border border-dashed px-2 py-0.5 text-[11px] font-mono text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+                      className="inline-flex items-center gap-1 rounded-md border border-dashed px-2.5 py-1 text-xs font-mono text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
                     >
                       + {f}
                     </button>
@@ -536,11 +479,8 @@ export function SettingsDialog({
               </div>
             </div>
 
-            {/* Default ATTEN_DISP */}
-            <div className="space-y-2 rounded-lg border p-3">
-              <Label className="text-xs font-semibold">
-                เงื่อนไขกรองเริ่มต้น: ATTEN_DISP
-              </Label>
+            <div className="space-y-3 rounded-lg border p-4">
+              <Label className="text-sm font-medium">กรองเริ่มต้น: ATTEN_DISP</Label>
               <div className="flex gap-2">
                 <Input
                   value={newAtten}
@@ -553,13 +493,12 @@ export function SettingsDialog({
                       );
                     }
                   }}
-                  placeholder="พิมพ์ค่า ATTEN_DISP แล้วกด Enter..."
-                  className="h-8 text-xs"
+                  placeholder="พิมพ์ ATTEN_DISP แล้วกด Enter..."
+                  className="h-9 text-sm"
                 />
                 <Button
-                  size="sm"
                   variant="secondary"
-                  className="h-8 text-xs"
+                  className="h-9"
                   onClick={() =>
                     addTag(newAtten, attenDisps, setAttenDisps, () =>
                       setNewAtten("")
@@ -569,9 +508,9 @@ export function SettingsDialog({
                   เพิ่ม
                 </Button>
               </div>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-2">
                 {attenDisps.map((val) => (
-                  <Badge key={val} variant="secondary" className="gap-1 text-xs">
+                  <Badge key={val} variant="secondary" className="gap-1.5 px-2.5 py-1 text-xs">
                     {val}
                     <button
                       type="button"
@@ -580,7 +519,7 @@ export function SettingsDialog({
                       }
                       className="hover:text-destructive cursor-pointer"
                     >
-                      <X className="size-3" />
+                      <X className="size-3.5" />
                     </button>
                   </Badge>
                 ))}
@@ -592,7 +531,7 @@ export function SettingsDialog({
                       key={f}
                       type="button"
                       onClick={() => setAttenDisps([...attenDisps, f])}
-                      className="inline-flex items-center gap-1 rounded-md border border-dashed px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+                      className="inline-flex items-center gap-1 rounded-md border border-dashed px-2.5 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
                     >
                       + {f}
                     </button>
@@ -600,58 +539,13 @@ export function SettingsDialog({
               </div>
             </div>
 
-            {/* Aging warning thresholds */}
-            <div className="space-y-2.5 rounded-lg border p-3">
-              <Label className="text-xs font-semibold">
-                เกณฑ์ไฮไลต์สีเตือนในตาราง (Holdtime / Aging_DC)
-              </Label>
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <div className="space-y-1">
-                  <Label className="text-[11px] text-amber-500">Holdtime เตือน (≥ วัน)</Label>
-                  <Input
-                    type="number"
-                    value={holdWarn}
-                    onChange={(e) => setHoldWarn(Number(e.target.value))}
-                    className="h-8 text-xs font-mono"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-[11px] text-rose-500">Holdtime ด่วน (≥ วัน)</Label>
-                  <Input
-                    type="number"
-                    value={holdDanger}
-                    onChange={(e) => setHoldDanger(Number(e.target.value))}
-                    className="h-8 text-xs font-mono"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-[11px] text-amber-500">Aging_DC เตือน (≥)</Label>
-                  <Input
-                    type="number"
-                    value={agingWarn}
-                    onChange={(e) => setAgingWarn(Number(e.target.value))}
-                    className="h-8 text-xs font-mono"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-[11px] text-rose-500">Aging_DC ด่วน (≥)</Label>
-                  <Input
-                    type="number"
-                    value={agingDanger}
-                    onChange={(e) => setAgingDanger(Number(e.target.value))}
-                    className="h-8 text-xs font-mono"
-                  />
-                </div>
-              </div>
-            </div>
-
             <div className="flex justify-end">
               <Button
-                size="sm"
+                className="h-9 px-5"
                 disabled={savingFilter}
-                onClick={() => void handleSaveGeneralSettings()}
+                onClick={() => void handleSaveFilterSettings()}
               >
-                {savingFilter ? "กำลังบันทึก..." : "บันทึกการตั้งค่า"}
+                {savingFilter ? "กำลังบันทึก..." : "บันทึก"}
               </Button>
             </div>
           </TabsContent>
@@ -659,60 +553,41 @@ export function SettingsDialog({
           {/* TAB 3: Import History & Undo */}
           <TabsContent
             value="batches"
-            className="mt-3 min-h-0 flex-1 space-y-2 overflow-y-auto pr-1"
+            className="mt-4 min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-1"
           >
             {loadingBatches ? (
-              <p className="py-8 text-center text-xs text-muted-foreground">
+              <p className="py-8 text-center text-sm text-muted-foreground">
                 กำลังโหลด...
               </p>
             ) : batches.length === 0 ? (
-              <p className="py-8 text-center text-xs text-muted-foreground">
-                ยังไม่มีประวัติการนำเข้าไฟล์ Excel
+              <p className="py-8 text-center text-sm text-muted-foreground">
+                ยังไม่มีประวัติการนำเข้า
               </p>
             ) : (
-              <div className="space-y-2">
-                {batches.map((b) => (
-                  <div
-                    key={b.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card/50 p-3 text-xs"
-                  >
-                    <div className="space-y-0.5 min-w-0">
-                      <div className="font-medium truncate">{b.filename}</div>
-                      <div className="text-[11px] text-muted-foreground">
-                        วันที่นำเข้า {b.import_date} • บันทึกเมื่อ{" "}
-                        {formatDateTimeShort(b.created_at)}
-                      </div>
-                      <div className="flex flex-wrap gap-1.5 pt-1 text-[11px]">
-                        <Badge variant="secondary" className="font-normal">
-                          ไฟล์รวม {b.total_rows}
-                        </Badge>
-                        <Badge
-                          variant="outline"
-                          className="border-emerald-500/40 text-emerald-600 dark:text-emerald-400 font-normal"
-                        >
-                          ใหม่ +{b.inserted_rows}
-                        </Badge>
-                        <Badge
-                          variant="outline"
-                          className="border-sky-500/40 text-sky-600 dark:text-sky-400 font-normal"
-                        >
-                          อัปเดต {b.updated_rows}
-                        </Badge>
-                      </div>
+              batches.map((b) => (
+                <div
+                  key={b.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card/50 p-3.5"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="truncate text-sm font-medium">{b.filename}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {formatDateTimeShort(b.created_at)} · ใหม่ +{b.inserted_rows} / อัปเดต{" "}
+                      {b.updated_rows}
                     </div>
-
-                    <Button
-                      variant="outline"
-                      size="xs"
-                      className="gap-1 text-destructive hover:text-destructive"
-                      onClick={() => void handleUndoBatch(b)}
-                    >
-                      <RotateCcw className="size-3" />
-                      Undo รอบนี้
-                    </Button>
                   </div>
-                ))}
-              </div>
+
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-9 gap-1.5 text-destructive hover:text-destructive"
+                    onClick={() => void handleUndoBatch(b)}
+                  >
+                    <RotateCcw className="size-3.5" />
+                    Undo
+                  </Button>
+                </div>
+              ))
             )}
           </TabsContent>
         </Tabs>
