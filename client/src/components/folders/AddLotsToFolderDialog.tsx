@@ -12,8 +12,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { StatusBadge } from "@/components/StatusBadge";
-import { HoldTimeBadge } from "@/components/HoldTimeBadge";
 import { api } from "@/lib/api";
 import type { FolderCandidateLot, FolderRecord } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -227,19 +225,12 @@ export function AddLotsToFolderDialog({
                       )}
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-2">
-                      {item.Holdtime && <HoldTimeBadge value={item.Holdtime} />}
-                      <StatusBadge
-                        name={item.status_name}
-                        color={item.status_color}
-                      />
-                      {alreadyIn && (
-                        <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                          <Check className="size-3.5" />
-                          อยู่ใน Folder
-                        </span>
-                      )}
-                    </div>
+                    {alreadyIn && (
+                      <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+                        <Check className="size-3.5" />
+                        อยู่ใน Folder
+                      </span>
+                    )}
                   </label>
                 );
               })}
