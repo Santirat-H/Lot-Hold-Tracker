@@ -52,7 +52,7 @@ export function HoldTimeBadge({
     <span
       style={widthStyle}
       className={cn(
-        "inline-flex items-center justify-center rounded-md border px-2 py-0.5 font-mono text-xs font-semibold tabular-nums whitespace-nowrap",
+        "inline-flex items-center justify-center rounded-full border px-2.5 py-0.5 font-mono text-xs font-semibold tabular-nums whitespace-nowrap",
         colorClasses,
         className
       )}
